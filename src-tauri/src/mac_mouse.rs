@@ -70,7 +70,8 @@ mod tap {
   const FIELD_SOURCE_USER_DATA: i32 = 42;
   const BUTTON_RIGHT: u32 = 1;
   const BUTTON_CENTER: u32 = 2;
-  const KEYCODE_TAB: u16 = 48;
+  pub(crate) const KEYCODE_TAB: u16 = 48;
+  pub(crate) const KEYCODE_RETURN: u16 = 36;
 
   type EventRef = *mut c_void;
   type TapCallback = unsafe extern "C" fn(*mut c_void, u32, EventRef, *mut c_void) -> EventRef;
@@ -230,10 +231,10 @@ mod tap {
     post_button(OTHER_MOUSE_DOWN, BUTTON_CENTER) && post_button(OTHER_MOUSE_UP, BUTTON_CENTER)
   }
 
-  /// A plain Tab, whatever modifiers are held.
-  pub(crate) fn post_tab() -> bool {
+  /// A plain key press, whatever modifiers are held.
+  pub(crate) fn post_key(keycode: u16) -> bool {
     [true, false].into_iter().all(|down| unsafe {
-      let event = CGEventCreateKeyboardEvent(ptr::null(), KEYCODE_TAB, down);
+      let event = CGEventCreateKeyboardEvent(ptr::null(), keycode, down);
       if !event.is_null() {
         CGEventSetFlags(event, 0);
       }
@@ -243,7 +244,9 @@ mod tap {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use tap::{add_to_current_run_loop, post_middle_click, post_right_button, post_tab};
+pub(crate) use tap::{
+  add_to_current_run_loop, post_key, post_middle_click, post_right_button, KEYCODE_RETURN, KEYCODE_TAB,
+};
 
 #[cfg(test)]
 mod tests {

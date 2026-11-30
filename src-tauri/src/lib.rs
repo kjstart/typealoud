@@ -217,7 +217,7 @@ pub fn run() {
       *app.state::<state::AppState>().accessibility.lock().unwrap() = Some(accessibility);
 
       hotkey::set_mouse_trigger(&config.mouse_trigger);
-      right_click::set_enabled(config.right_double_click_tab);
+      right_click::set_key(&config.right_double_click_key);
       let hotkey_handle = hotkey::start_listener(&app.handle(), config.shortcut.clone());
       *app.state::<state::AppState>().hotkey.lock().unwrap() = Some(hotkey_handle);
 
@@ -340,7 +340,7 @@ pub fn run() {
       commands::set_usage_stats,
       commands::set_record_shortcut,
       commands::set_mouse_trigger,
-      commands::set_right_double_click_tab,
+      commands::set_right_double_click_key,
       commands::set_hotkey_probe,
       commands::dismiss_shortcut_prompt,
       commands::set_gpu_device,

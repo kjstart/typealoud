@@ -172,10 +172,15 @@ pub struct AppConfig {
   /// the settings form.
   #[serde(default)]
   pub mouse_trigger: String,
-  /// A double right-click types Tab at the caret. Windows and macOS. Set by
-  /// `set_right_double_click_tab`, never by the settings form.
+  /// The key a double right-click types at the caret: "" (off), "tab" or
+  /// "enter". Windows and macOS. Set by `set_right_double_click_key`, never by
+  /// the settings form.
   #[serde(default)]
-  pub right_double_click_tab: bool,
+  pub right_double_click_key: String,
+  /// The on/off switch of 1.36.0 and 1.37.0, which only typed Tab. Read once by
+  /// `migrate_right_double_click`, never written back.
+  #[serde(default, rename = "rightDoubleClickTab", skip_serializing)]
+  pub legacy_right_double_click_tab: bool,
   /// The Qwen size last used ("qwen3-asr-0.6b-q8_0" | "qwen3-asr-1.7b-q8_0"),
   /// so switching back to Qwen from a cloud engine returns to it. Empty means
   /// the default size. Kept up to date by `remember_qwen_model`.
@@ -222,7 +227,8 @@ impl Default for AppConfig {
       onboarding_completed: false,
       shortcut_prompt_seen: false,
       mouse_trigger: String::new(),
-      right_double_click_tab: false,
+      right_double_click_key: String::new(),
+      legacy_right_double_click_tab: false,
       qwen_model: String::new(),
       usage_stats: default_usage_stats(),
       debug_save_audio: false,
@@ -303,7 +309,7 @@ pub struct SettingsPayload {
   pub shortcut_prompt_due: bool,
   /// "" (off) or "middle"; see `AppConfig::mouse_trigger`.
   pub mouse_trigger: String,
-  pub right_double_click_tab: bool,
+  pub right_double_click_key: String,
   /// Whether local engines are offered on this build. This remains independent
   /// of model download state and the hardware recommendation in local_tier.
   pub local_capable: bool,
@@ -365,7 +371,7 @@ impl SettingsPayload {
       files_page_enabled: crate::file_transcription::PAGE_ENABLED,
       shortcut_prompt_due: shortcut_prompt_due(config),
       mouse_trigger: normalize_mouse_trigger(&config.mouse_trigger).into(),
-      right_double_click_tab: config.right_double_click_tab,
+      right_double_click_key: normalize_right_double_click_key(&config.right_double_click_key).into(),
       local_capable: crate::platform::supports_local_first(),
       local_tier: crate::hardware::local_tier(),
       qwen_model: preferred_qwen_model(config).into(),
@@ -509,6 +515,7 @@ fn read_config_from_path_with_tier(path: &Path, tier: crate::hardware::LocalTier
   let mut config = serde_json::from_str::<AppConfig>(&text)
     .with_context(|| format!("failed to parse {}", path.display()))?;
   migrate_removed_providers(&mut config);
+  migrate_right_double_click(&mut config);
   Ok(config)
 }
 
@@ -529,6 +536,12 @@ fn migrate_removed_providers(config: &mut AppConfig) {
     config.model = OPENROUTER_DEFAULT_MODEL.into();
   } else if config.provider == "openai" && config.model != OPENAI_MODEL {
     config.model = OPENAI_MODEL.into();
+  }
+}
+
+fn migrate_right_double_click(config: &mut AppConfig) {
+  if std::mem::take(&mut config.legacy_right_double_click_tab) && config.right_double_click_key.is_empty() {
+    config.right_double_click_key = RIGHT_DOUBLE_CLICK_TAB.into();
   }
 }
 
@@ -603,6 +616,18 @@ pub fn normalize_mouse_trigger(value: &str) -> &'static str {
     MOUSE_TRIGGER_MIDDLE
   } else {
     ""
+  }
+}
+
+pub const RIGHT_DOUBLE_CLICK_TAB: &str = "tab";
+pub const RIGHT_DOUBLE_CLICK_ENTER: &str = "enter";
+
+/// Anything this build does not know means off.
+pub fn normalize_right_double_click_key(value: &str) -> &'static str {
+  match value {
+    RIGHT_DOUBLE_CLICK_TAB => RIGHT_DOUBLE_CLICK_TAB,
+    RIGHT_DOUBLE_CLICK_ENTER => RIGHT_DOUBLE_CLICK_ENTER,
+    _ => "",
   }
 }
 
@@ -861,8 +886,33 @@ mod tests {
   }
 
   #[test]
-  fn double_right_click_tab_is_off_by_default() {
-    assert!(!AppConfig::default().right_double_click_tab);
+  fn double_right_click_is_off_unless_it_names_a_known_key() {
+    assert_eq!(AppConfig::default().right_double_click_key, "");
+    assert_eq!(normalize_right_double_click_key("tab"), "tab");
+    assert_eq!(normalize_right_double_click_key("enter"), "enter");
+    assert_eq!(normalize_right_double_click_key(""), "");
+    assert_eq!(normalize_right_double_click_key("space"), "");
+  }
+
+  #[test]
+  fn a_saved_double_right_click_tab_switch_becomes_the_tab_key() {
+    let read = |json: &str| {
+      let mut config: AppConfig = serde_json::from_str(json).unwrap();
+      migrate_right_double_click(&mut config);
+      config
+    };
+    assert_eq!(read(r#"{"rightDoubleClickTab":true}"#).right_double_click_key, "tab");
+    assert_eq!(read(r#"{"rightDoubleClickTab":false}"#).right_double_click_key, "");
+    assert_eq!(read(r#"{}"#).right_double_click_key, "");
+    // The key saved by this version wins over a leftover switch.
+    let both = r#"{"rightDoubleClickTab":true,"rightDoubleClickKey":"enter"}"#;
+    assert_eq!(read(both).right_double_click_key, "enter");
+    // The old switch is read once and never written back, so "off" stays off.
+    let mut config = read(r#"{"rightDoubleClickTab":true}"#);
+    config.right_double_click_key.clear();
+    let saved = serde_json::to_string(&config).unwrap();
+    assert!(!saved.contains("rightDoubleClickTab"), "{saved}");
+    assert_eq!(read(&saved).right_double_click_key, "");
   }
 
   #[test]

@@ -465,18 +465,19 @@
             </div>
 
             <!-- Windows and macOS, like the mouse trigger. -->
-            <div class="setting-item hidden" id="rightDoubleClickTabItem">
+            <div class="setting-item hidden" id="rightDoubleClickItem">
               <div class="setting-info">
-                <div class="setting-title" id="rightDoubleClickTabTitle" data-i18n="settings.rightDoubleClickTab.title">Double right-click types Tab</div>
-                <div class="setting-description" id="rightDoubleClickTabDescription" data-i18n="settings.rightDoubleClickTab.description">
-                  Right-click twice quickly to type Tab at the text cursor, without opening a menu. While this is on, right-click menus open about 0.3 seconds later.
+                <div class="setting-title" id="rightDoubleClickTitle" data-i18n="settings.rightDoubleClick.title">Double right-click</div>
+                <div class="setting-description" id="rightDoubleClickDescription" data-i18n="settings.rightDoubleClick.description">
+                  Right-click twice quickly to type the chosen key at the text cursor, without opening a menu. While this is on, right-click menus open about 0.3 seconds later.
                 </div>
               </div>
               <div class="setting-control">
-                <label class="switch">
-                  <input type="checkbox" id="rightDoubleClickTabCheck" aria-labelledby="rightDoubleClickTabTitle" aria-describedby="rightDoubleClickTabDescription">
-                  <span class="slider"></span>
-                </label>
+                <select class="input model-select" id="rightDoubleClickSelect" aria-labelledby="rightDoubleClickTitle" aria-describedby="rightDoubleClickDescription">
+                  <option value="" data-i18n="settings.rightDoubleClick.off">Off</option>
+                  <option value="tab" data-i18n="settings.rightDoubleClick.tab">Tab key</option>
+                  <option value="enter" data-i18n="settings.rightDoubleClick.enter">Enter key</option>
+                </select>
               </div>
             </div>
           </div>

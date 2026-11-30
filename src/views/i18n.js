@@ -367,10 +367,12 @@
           off: "Off",
           middle: "Middle button",
         },
-        rightDoubleClickTab: {
-          title: "Double right-click types Tab",
-          description:
-            "Right-click twice quickly to type Tab at the text cursor, without opening a menu. While this is on, right-click menus open about 0.3 seconds later.",
+        rightDoubleClick: {
+          title: "Double right-click",
+          description: "Right-click twice quickly to type the chosen key at the text cursor, without opening a menu. While this is on, right-click menus open about 0.3 seconds later.",
+          off: "Off",
+          tab: "Tab key",
+          enter: "Enter key",
         },
         accessibility: {
           title: "Accessibility Permission",
@@ -1112,10 +1114,12 @@
           off: "关闭",
           middle: "鼠标中键",
         },
-        rightDoubleClickTab: {
-          title: "双击右键输入 Tab",
-          description:
-            "快速点两下右键，在文字光标处输入 Tab，不弹出菜单。开启后，右键菜单会晚约 0.3 秒出现。",
+        rightDoubleClick: {
+          title: "双击鼠标右键",
+          description: "快速点两下右键，在文字光标处输入所选按键，不弹出菜单。开启后，右键菜单会晚约 0.3 秒出现。",
+          off: "关闭",
+          tab: "Tab 键",
+          enter: "回车键",
         },
         accessibility: {
           title: "辅助功能权限",

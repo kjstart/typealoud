@@ -210,8 +210,9 @@ cloud provider (OpenRouter/OpenAI), and inserts the text into the focused app.
   presses: a press not yet seen is still on its way. The hook hands a key over before Windows
   updates that key state, so the check waits 300 ms after any key event and needs two checks in a
   row to agree; without that a just-pressed key reads as up and every hold becomes a tap.
-- `right_click.rs` - double right-click types Tab (`right_double_click_tab`, off by default, Windows and macOS, set by
-  `set_right_double_click_tab`). While on, the hook swallows every right button event and one worker thread replays
+- `right_click.rs` - double right-click types Tab or Enter (`right_double_click_key`: "" off by default, "tab" or
+  "enter"; Windows and macOS, set by `set_right_double_click_key`; the older `rightDoubleClickTab: true` is read as
+  "tab"). While on, the hook swallows every right button event and one worker thread replays
   what was not a double click: a single click once `WINDOW` (300 ms) passes without a second press, a press held that
   long or dragged past `SLOP` at once. Keep all replays on that one thread (it is what keeps their order), keep a
   release swallowed exactly when its press was, and never send input from inside the hook. Replayed events pass

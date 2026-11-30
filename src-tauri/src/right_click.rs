@@ -1,4 +1,4 @@
-//! Double right-click types Tab (Windows and macOS, off by default).
+//! Double right-click types Tab or Enter (Windows and macOS, off by default).
 //!
 //! The first click of a pair would already open a context menu, so while this is
 //! on the hook swallows every right button event and this module decides what to
@@ -26,7 +26,43 @@ const REPLAY_TIMEOUT: Duration = Duration::from_millis(500);
 enum Out {
   Press,
   Release,
+  /// The double click happened: type the configured key.
+  Key,
+}
+
+/// What a double right-click types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DoubleClickKey {
   Tab,
+  Enter,
+}
+
+impl DoubleClickKey {
+  /// The saved setting; `None` is off.
+  fn from_setting(value: &str) -> Option<Self> {
+    match crate::settings::normalize_right_double_click_key(value) {
+      crate::settings::RIGHT_DOUBLE_CLICK_TAB => Some(Self::Tab),
+      crate::settings::RIGHT_DOUBLE_CLICK_ENTER => Some(Self::Enter),
+      _ => None,
+    }
+  }
+
+  /// As held in the atomic the hook and the worker read; 0 is off.
+  fn code(key: Option<Self>) -> u8 {
+    match key {
+      None => 0,
+      Some(Self::Tab) => 1,
+      Some(Self::Enter) => 2,
+    }
+  }
+
+  fn from_code(code: u8) -> Option<Self> {
+    match code {
+      1 => Some(Self::Tab),
+      2 => Some(Self::Enter),
+      _ => None,
+    }
+  }
 }
 
 type Point = (f64, f64);
@@ -70,7 +106,7 @@ impl Gesture {
   fn release(&mut self, now: Instant) -> Vec<Out> {
     let (state, out) = match self.state {
       State::FirstDown { anchor, .. } => (State::Waiting { released_at: now, anchor }, vec![]),
-      State::SecondDown { .. } => (State::Idle, vec![Out::Tab]),
+      State::SecondDown { .. } => (State::Idle, vec![Out::Key]),
       State::Passing => (State::Idle, vec![Out::Release]),
       state => (state, vec![]),
     };
@@ -160,12 +196,22 @@ impl Expected {
 #[cfg(any(windows, target_os = "macos"))]
 mod worker {
   use super::*;
-  use std::sync::atomic::{AtomicBool, Ordering};
+  use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
   use std::sync::mpsc::{self, RecvTimeoutError, Sender};
   use std::sync::OnceLock;
   use std::thread;
 
-  pub(super) static ENABLED: AtomicBool = AtomicBool::new(false);
+  /// `DoubleClickKey::code` of the configured key.
+  pub(super) static KEY: AtomicU8 = AtomicU8::new(0);
+
+  fn enabled() -> bool {
+    KEY.load(Ordering::Relaxed) != 0
+  }
+
+  pub(super) fn key() -> Option<DoubleClickKey> {
+    DoubleClickKey::from_code(KEY.load(Ordering::Relaxed))
+  }
+
   /// A press was swallowed and the physical button is still down.
   static HELD: AtomicBool = AtomicBool::new(false);
   static WORKER: OnceLock<Sender<Message>> = OnceLock::new();
@@ -181,7 +227,7 @@ mod worker {
 
   /// The right button went down; true means swallow it.
   pub(crate) fn on_press(point: Option<Point>) -> bool {
-    let swallow = ENABLED.load(Ordering::Relaxed);
+    let swallow = enabled();
     HELD.store(swallow, Ordering::Relaxed);
     if swallow {
       send(Message::Press(point));
@@ -200,7 +246,7 @@ mod worker {
   }
 
   pub(crate) fn on_move(to: Point) {
-    if ENABLED.load(Ordering::Relaxed) || HELD.load(Ordering::Relaxed) {
+    if enabled() || HELD.load(Ordering::Relaxed) {
       send(Message::Move(to));
     }
   }
@@ -245,7 +291,12 @@ mod worker {
     let sent = match out {
       Out::Press => crate::mac_mouse::post_right_button(true),
       Out::Release => crate::mac_mouse::post_right_button(false),
-      Out::Tab => crate::mac_mouse::post_tab(),
+      Out::Key => match key() {
+        Some(DoubleClickKey::Tab) => crate::mac_mouse::post_key(crate::mac_mouse::KEYCODE_TAB),
+        Some(DoubleClickKey::Enter) => crate::mac_mouse::post_key(crate::mac_mouse::KEYCODE_RETURN),
+        // Turned off between the two clicks.
+        None => true,
+      },
     };
     if !sent {
       log::warn!("right_click: could not send {out:?}");
@@ -304,7 +355,12 @@ mod hook {
         REPLAYED_RELEASE.lock().unwrap().add(Instant::now());
         &[EventType::ButtonRelease(Button::Right)]
       }
-      Out::Tab => &[EventType::KeyPress(Key::Tab), EventType::KeyRelease(Key::Tab)],
+      Out::Key => match worker::key() {
+        Some(DoubleClickKey::Tab) => &[EventType::KeyPress(Key::Tab), EventType::KeyRelease(Key::Tab)],
+        Some(DoubleClickKey::Enter) => &[EventType::KeyPress(Key::Return), EventType::KeyRelease(Key::Return)],
+        // Turned off between the two clicks.
+        None => &[],
+      },
     };
     for event in events {
       if rdev::simulate(event).is_err() {
@@ -317,12 +373,14 @@ mod hook {
 #[cfg(windows)]
 pub(crate) use hook::swallows;
 
-/// Turn double right-click Tab on or off. Does nothing on Linux.
-pub fn set_enabled(enabled: bool) {
+/// Choose the key a double right-click types, or "" to turn the feature off.
+/// Does nothing on Linux.
+pub fn set_key(setting: &str) {
+  let code = DoubleClickKey::code(DoubleClickKey::from_setting(setting));
   #[cfg(any(windows, target_os = "macos"))]
-  worker::ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+  worker::KEY.store(code, std::sync::atomic::Ordering::Relaxed);
   #[cfg(not(any(windows, target_os = "macos")))]
-  let _ = enabled;
+  let _ = code;
 }
 
 #[cfg(test)]
@@ -348,15 +406,26 @@ mod tests {
   }
 
   #[test]
-  fn a_double_click_types_one_tab_and_gives_no_click_back() {
+  fn a_double_click_types_one_key_and_gives_no_click_back() {
     let t0 = Instant::now();
     let mut gesture = Gesture::default();
     gesture.press(t0, AT);
     gesture.release(t0 + ms(80));
     assert_eq!(gesture.press(t0 + ms(200), AT), vec![]);
-    assert_eq!(gesture.release(t0 + ms(260)), vec![Out::Tab]);
+    assert_eq!(gesture.release(t0 + ms(260)), vec![Out::Key]);
     assert_eq!(gesture.deadline(), None);
     assert_eq!(gesture.tick(t0 + ms(5000)), vec![]);
+  }
+
+  #[test]
+  fn the_setting_names_the_key_to_type() {
+    assert_eq!(DoubleClickKey::from_setting("tab"), Some(DoubleClickKey::Tab));
+    assert_eq!(DoubleClickKey::from_setting("enter"), Some(DoubleClickKey::Enter));
+    assert_eq!(DoubleClickKey::from_setting(""), None);
+    // What the hook thread reads back is what was set.
+    for key in [None, Some(DoubleClickKey::Tab), Some(DoubleClickKey::Enter)] {
+      assert_eq!(DoubleClickKey::from_code(DoubleClickKey::code(key)), key);
+    }
   }
 
   #[test]
