@@ -10,6 +10,7 @@ mod retry_error;
 mod hotkey;
 mod local_asr;
 mod local_speed;
+mod mac_mouse;
 mod microphone;
 mod native_capture;
 mod nemotron_asr;
@@ -24,6 +25,7 @@ mod prompt_visibility;
 #[path = "prompt_visibility/windows_smoke.rs"]
 pub mod windows_prompt_smoke;
 mod recording_archive;
+mod right_click;
 mod settings;
 mod state;
 mod terms;
@@ -215,6 +217,7 @@ pub fn run() {
       *app.state::<state::AppState>().accessibility.lock().unwrap() = Some(accessibility);
 
       hotkey::set_mouse_trigger(&config.mouse_trigger);
+      right_click::set_enabled(config.right_double_click_tab);
       let hotkey_handle = hotkey::start_listener(&app.handle(), config.shortcut.clone());
       *app.state::<state::AppState>().hotkey.lock().unwrap() = Some(hotkey_handle);
 
@@ -337,6 +340,7 @@ pub fn run() {
       commands::set_usage_stats,
       commands::set_record_shortcut,
       commands::set_mouse_trigger,
+      commands::set_right_double_click_tab,
       commands::set_hotkey_probe,
       commands::dismiss_shortcut_prompt,
       commands::set_gpu_device,

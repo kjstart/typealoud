@@ -648,6 +648,8 @@ pub fn save_settings(
     config.shortcut_prompt_seen = existing.shortcut_prompt_seen;
     // Saved on its own by set_mouse_trigger.
     config.mouse_trigger = existing.mouse_trigger.clone();
+    // Saved on its own by set_right_double_click_tab.
+    config.right_double_click_tab = existing.right_double_click_tab;
     config.shortcut = settings::normalize_record_shortcut(&config.shortcut);
     config.nemotron_latency_ms =
       settings::normalize_nemotron_latency_ms(config.nemotron_latency_ms);
@@ -746,6 +748,19 @@ pub fn set_mouse_trigger(trigger: String) -> Result<String, String> {
   .map_err(stringify_error)?;
   crate::hotkey::set_mouse_trigger(&trigger);
   Ok(trigger)
+}
+
+/// Saved on its own, like the mouse trigger.
+#[tauri::command]
+pub fn set_right_double_click_tab(enabled: bool) -> Result<bool, String> {
+  log::info!("command:set_right_double_click_tab enabled={enabled}");
+  settings::mutate_config(|config| {
+    config.right_double_click_tab = enabled;
+    Ok(())
+  })
+  .map_err(stringify_error)?;
+  crate::right_click::set_enabled(enabled);
+  Ok(enabled)
 }
 
 /// The one-time "new shortcuts" prompt was closed, whether or not the key changed.

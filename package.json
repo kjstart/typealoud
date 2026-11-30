@@ -1,6 +1,6 @@
 {
   "name": "typealoud",
-  "version": "1.35.0",
+  "version": "1.37.0",
   "description": "Voice input method software built with Tauri",
   "scripts": {
     "test": "node --test \"src/views/*.test.mjs\" \"scripts/*.test.mjs\"",

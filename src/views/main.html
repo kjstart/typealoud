@@ -448,7 +448,7 @@
               <div id="shortcutPicker"></div>
             </div>
 
-            <!-- Windows only: its keyboard hook can keep the button from other programs. -->
+            <!-- Windows and macOS: both can keep the button from other programs. -->
             <div class="setting-item hidden" id="mouseTriggerItem">
               <div class="setting-info">
                 <div class="setting-title" data-i18n="settings.mouseTrigger.title">Mouse trigger</div>
@@ -461,6 +461,22 @@
                   <option value="" data-i18n="settings.mouseTrigger.off">Off</option>
                   <option value="middle" data-i18n="settings.mouseTrigger.middle">Middle button</option>
                 </select>
+              </div>
+            </div>
+
+            <!-- Windows and macOS, like the mouse trigger. -->
+            <div class="setting-item hidden" id="rightDoubleClickTabItem">
+              <div class="setting-info">
+                <div class="setting-title" id="rightDoubleClickTabTitle" data-i18n="settings.rightDoubleClickTab.title">Double right-click types Tab</div>
+                <div class="setting-description" id="rightDoubleClickTabDescription" data-i18n="settings.rightDoubleClickTab.description">
+                  Right-click twice quickly to type Tab at the text cursor, without opening a menu. While this is on, right-click menus open about 0.3 seconds later.
+                </div>
+              </div>
+              <div class="setting-control">
+                <label class="switch">
+                  <input type="checkbox" id="rightDoubleClickTabCheck" aria-labelledby="rightDoubleClickTabTitle" aria-describedby="rightDoubleClickTabDescription">
+                  <span class="slider"></span>
+                </label>
               </div>
             </div>
           </div>

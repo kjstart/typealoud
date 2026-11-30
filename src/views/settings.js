@@ -1149,12 +1149,18 @@ function renderGpuDeviceSelect(status, gpuSelected) {
   deviceSelect.value = status.device || devices[0].id;
 }
 
-// Saved on its own, like the shortcut picker above it.
+// The mouse settings: each is saved on its own, like the shortcut picker above them.
+// Windows and macOS can keep a mouse button from other programs; Linux cannot yet.
+function mouseFeaturesSupported() {
+  return currentSettings.os === "windows" || currentSettings.os === "macos";
+}
+
 function renderMouseTrigger() {
+  renderRightDoubleClickTab();
   const item = document.getElementById("mouseTriggerItem");
   const select = document.getElementById("mouseTriggerSelect");
   if (!item || !select) return;
-  item.classList.toggle("hidden", currentSettings.os !== "windows");
+  item.classList.toggle("hidden", !mouseFeaturesSupported());
   select.value = currentSettings.mouseTrigger || "";
 }
 
@@ -1169,6 +1175,27 @@ async function handleMouseTriggerChange(event) {
     showSaveStatus("error", translate("settings.saveError"));
   }
   renderMouseTrigger();
+}
+
+function renderRightDoubleClickTab() {
+  const item = document.getElementById("rightDoubleClickTabItem");
+  const check = document.getElementById("rightDoubleClickTabCheck");
+  if (!item || !check) return;
+  item.classList.toggle("hidden", !mouseFeaturesSupported());
+  check.checked = currentSettings.rightDoubleClickTab === true;
+}
+
+async function handleRightDoubleClickTabChange(event) {
+  // Keep the settings form's autosave out of it.
+  event.stopPropagation();
+  try {
+    currentSettings.rightDoubleClickTab = await ipc.invoke("set-right-double-click-tab", event.target.checked);
+    showSaveStatus("ok", translate("settings.saved"));
+  } catch (error) {
+    console.error("Failed to change double right-click Tab:", error);
+    showSaveStatus("error", translate("settings.saveError"));
+  }
+  renderRightDoubleClickTab();
 }
 
 async function handleGpuDeviceChange(event) {
@@ -1877,6 +1904,9 @@ function bindEventHandlers() {
   document
     .getElementById("mouseTriggerSelect")
     ?.addEventListener("change", (event) => void handleMouseTriggerChange(event));
+  document
+    .getElementById("rightDoubleClickTabCheck")
+    ?.addEventListener("change", (event) => void handleRightDoubleClickTabChange(event));
   document.getElementById("localModelDeleteBtn")?.addEventListener("click", () => {
     void handleLocalModelDelete();
   });

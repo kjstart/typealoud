@@ -367,6 +367,11 @@
           off: "Off",
           middle: "Middle button",
         },
+        rightDoubleClickTab: {
+          title: "Double right-click types Tab",
+          description:
+            "Right-click twice quickly to type Tab at the text cursor, without opening a menu. While this is on, right-click menus open about 0.3 seconds later.",
+        },
         accessibility: {
           title: "Accessibility Permission",
           description: "Required for global hotkeys and automatic text insertion.",
@@ -1106,6 +1111,11 @@
           selectTitle: "选择鼠标按键",
           off: "关闭",
           middle: "鼠标中键",
+        },
+        rightDoubleClickTab: {
+          title: "双击右键输入 Tab",
+          description:
+            "快速点两下右键，在文字光标处输入 Tab，不弹出菜单。开启后，右键菜单会晚约 0.3 秒出现。",
         },
         accessibility: {
           title: "辅助功能权限",

@@ -168,10 +168,14 @@ pub struct AppConfig {
   #[serde(default)]
   pub shortcut_prompt_seen: bool,
   /// A mouse button that records while held, next to the keyboard shortcut:
-  /// "" (off) or "middle". Windows only. Set by `set_mouse_trigger`, never by
+  /// "" (off) or "middle". Windows and macOS. Set by `set_mouse_trigger`, never by
   /// the settings form.
   #[serde(default)]
   pub mouse_trigger: String,
+  /// A double right-click types Tab at the caret. Windows and macOS. Set by
+  /// `set_right_double_click_tab`, never by the settings form.
+  #[serde(default)]
+  pub right_double_click_tab: bool,
   /// The Qwen size last used ("qwen3-asr-0.6b-q8_0" | "qwen3-asr-1.7b-q8_0"),
   /// so switching back to Qwen from a cloud engine returns to it. Empty means
   /// the default size. Kept up to date by `remember_qwen_model`.
@@ -218,6 +222,7 @@ impl Default for AppConfig {
       onboarding_completed: false,
       shortcut_prompt_seen: false,
       mouse_trigger: String::new(),
+      right_double_click_tab: false,
       qwen_model: String::new(),
       usage_stats: default_usage_stats(),
       debug_save_audio: false,
@@ -298,6 +303,7 @@ pub struct SettingsPayload {
   pub shortcut_prompt_due: bool,
   /// "" (off) or "middle"; see `AppConfig::mouse_trigger`.
   pub mouse_trigger: String,
+  pub right_double_click_tab: bool,
   /// Whether local engines are offered on this build. This remains independent
   /// of model download state and the hardware recommendation in local_tier.
   pub local_capable: bool,
@@ -359,6 +365,7 @@ impl SettingsPayload {
       files_page_enabled: crate::file_transcription::PAGE_ENABLED,
       shortcut_prompt_due: shortcut_prompt_due(config),
       mouse_trigger: normalize_mouse_trigger(&config.mouse_trigger).into(),
+      right_double_click_tab: config.right_double_click_tab,
       local_capable: crate::platform::supports_local_first(),
       local_tier: crate::hardware::local_tier(),
       qwen_model: preferred_qwen_model(config).into(),
@@ -851,6 +858,11 @@ mod tests {
     assert_eq!(normalize_mouse_trigger("middle"), "middle");
     assert_eq!(normalize_mouse_trigger(""), "");
     assert_eq!(normalize_mouse_trigger("left"), "");
+  }
+
+  #[test]
+  fn double_right_click_tab_is_off_by_default() {
+    assert!(!AppConfig::default().right_double_click_tab);
   }
 
   #[test]

@@ -180,11 +180,11 @@ cloud provider (OpenRouter/OpenAI), and inserts the text into the focused app.
   toggling the lock) and `take_caps_replay` owes one replayed toggle after every press shorter than `CANCEL_THRESHOLD`,
   except the press that stops a locked recording (the two lock taps already toggled twice). Replayed events pass the
   hook through `CAPS_REPLAY_PENDING`. `GetAsyncKeyState` never sees a swallowed key, so the key-up resync must not poll it.
-  The mouse trigger (`mouse_trigger`, off by default, Windows only, set by `set_mouse_trigger`) records while the
+  The mouse trigger (`mouse_trigger`, off by default, Windows and macOS, set by `set_mouse_trigger`) records while the
   middle button is held, next to the keyboard shortcut. The hook swallows both halves of the button (`swallow_middle`
   keeps a press and its release together even if the setting changes in between). A press under `CANCEL_THRESHOLD`
   cancels and owes one replayed middle click (`take_middle_replay`), so closing a tab still works; it passes the hook
-  through `MIDDLE_REPLAY_PENDING`. It is hold-to-talk only, with no double-tap lock. While it records, the keyboard
+  through `MIDDLE_REPLAY_PENDING` (on macOS the hook here is the `mac_mouse.rs` tap and the replay is marked instead). It is hold-to-talk only, with no double-tap lock. While it records, the keyboard
   shortcut and typed keys do not stop or cancel it (Escape does), and while a keyboard recording runs it only replays
   clicks. It never feeds the shortcut tester. Like Caps Lock, a swallowed button is invisible to `GetAsyncKeyState`,
   so a lost button-up is not resynced: the next click ends that recording.
@@ -210,6 +210,19 @@ cloud provider (OpenRouter/OpenAI), and inserts the text into the focused app.
   presses: a press not yet seen is still on its way. The hook hands a key over before Windows
   updates that key state, so the check waits 300 ms after any key event and needs two checks in a
   row to agree; without that a just-pressed key reads as up and every hold becomes a tap.
+- `right_click.rs` - double right-click types Tab (`right_double_click_tab`, off by default, Windows and macOS, set by
+  `set_right_double_click_tab`). While on, the hook swallows every right button event and one worker thread replays
+  what was not a double click: a single click once `WINDOW` (300 ms) passes without a second press, a press held that
+  long or dragged past `SLOP` at once. Keep all replays on that one thread (it is what keeps their order), keep a
+  release swallowed exactly when its press was, and never send input from inside the hook. Replayed events pass
+  through `Expected` on Windows, whose count expires after `REPLAY_TIMEOUT`; macOS marks them (`mac_mouse.rs`).
+- `mac_mouse.rs` - macOS only: the active CGEventTap behind both mouse features (the keyboard tap stays
+  listen-only). It sits on the keyboard tap's run loop and handles only right and middle buttons and pointer moves;
+  side buttons pass. Events the app posts carry `OWN_EVENT_MARK` in the source-user-data field and pass untouched, so
+  macOS needs no replay counters. Keep it installed with both features off (a release is swallowed exactly when its
+  press was), keep the callback non-blocking (an active tap stalls the pointer while it waits), and re-enable it when
+  macOS disables it. If it cannot be created, only the mouse features are lost. A trackpad two-finger click is a right
+  click here.
 - `settings.rs` — JSON config in the app data dir, shortcut normalization, auto-launch, model
   defaults and API keys.
 - `history.rs` — the History store (`{ "activities": [...] }`, 200-entry `HISTORY_CAP`, atomic

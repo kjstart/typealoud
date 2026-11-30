@@ -277,7 +277,7 @@ pub enum KeyEvent {
 
 #[derive(Debug)]
 pub enum HotkeyMsg {
-  /// The mouse trigger (the middle button, Windows only) went down or came up.
+  /// The mouse trigger (the middle button, Windows and macOS) went down or came up.
   #[cfg_attr(not(windows), allow(dead_code))]
   MiddleButton(bool),
   /// A key event and, where the platform reports it, the PID of the process
@@ -840,34 +840,43 @@ fn spawn_os_listener(handle: HotkeyHandle) {
 }
 
 /// Set while the mouse trigger is on: the hook swallows the middle button.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 static SWALLOW_MIDDLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// How many of the middle button events the hook sees next are our own replay.
 #[cfg(windows)]
 static MIDDLE_REPLAY_PENDING: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-/// Turn the mouse trigger on or off. Only the Windows hook takes the middle
-/// button away from other programs, so elsewhere this does nothing.
+/// Turn the mouse trigger on or off. Only the Windows hook and the macOS mouse
+/// tap take the middle button away from other programs; on Linux this does
+/// nothing.
 pub fn set_mouse_trigger(trigger: &str) {
-  #[cfg(windows)]
+  #[cfg(any(windows, target_os = "macos"))]
   SWALLOW_MIDDLE.store(
     trigger == crate::settings::MOUSE_TRIGGER_MIDDLE,
     std::sync::atomic::Ordering::Relaxed,
   );
-  #[cfg(not(windows))]
+  #[cfg(not(any(windows, target_os = "macos")))]
   let _ = trigger;
 }
 
 /// Whether the hook keeps a middle button event to itself. A release is
 /// swallowed exactly when its press was, so applications never see half a
 /// click, even if the setting changes while the button is down.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn swallow_middle(enabled: bool, press: bool, held: &mut bool) -> bool {
   if press {
     *held = enabled;
     enabled
   } else {
     std::mem::take(held)
+  }
+}
+
+/// macOS: the replayed events are marked, so the mouse tap lets them pass.
+#[cfg(target_os = "macos")]
+fn replay_middle_click() {
+  if !crate::mac_mouse::post_middle_click() {
+    log::warn!("hotkey: could not replay the middle click");
   }
 }
 
@@ -946,6 +955,9 @@ fn spawn_os_listener(handle: HotkeyHandle) {
       let middle_held = std::sync::Mutex::new(false);
       if let Err(error) = rdev::grab(move |event| {
         use std::sync::atomic::Ordering;
+        if crate::right_click::swallows(&event.event_type) {
+          return None;
+        }
         if let rdev::EventType::ButtonPress(rdev::Button::Middle) | rdev::EventType::ButtonRelease(rdev::Button::Middle) =
           event.event_type
         {
@@ -1057,6 +1069,7 @@ struct MacEventTapContext {
 
 #[cfg(target_os = "macos")]
 fn run_macos_event_tap(tx: Sender<HotkeyMsg>) -> Result<(), String> {
+  let mouse_tx = tx.clone();
   let context = Box::into_raw(Box::new(MacEventTapContext {
     tx,
     modifiers: Mutex::new(ModifierState::default()),
@@ -1092,8 +1105,24 @@ fn run_macos_event_tap(tx: Sender<HotkeyMsg>) -> Result<(), String> {
   unsafe {
     let run_loop = CFRunLoopGetCurrent();
     CFRunLoopAddSource(run_loop, source, kCFRunLoopDefaultMode);
-    CFRunLoopRun();
   }
+
+  // The mouse has its own tap on the same run loop. Without it the keyboard
+  // shortcut still works.
+  let middle_held = Mutex::new(false);
+  let on_middle = Box::new(move |press: bool| {
+    let enabled = SWALLOW_MIDDLE.load(std::sync::atomic::Ordering::Relaxed);
+    let swallow = swallow_middle(enabled, press, &mut middle_held.lock().unwrap());
+    if swallow {
+      let _ = mouse_tx.send(HotkeyMsg::MiddleButton(press));
+    }
+    swallow
+  });
+  if let Err(error) = crate::mac_mouse::add_to_current_run_loop(on_middle) {
+    log::error!("{error}");
+  }
+
+  unsafe { CFRunLoopRun() };
 
   Ok(())
 }
@@ -1335,7 +1364,7 @@ fn run_state_thread(app: AppHandle, rx: Receiver<HotkeyMsg>, initial_shortcut: S
         if state.mouse_recording {
           trace.mouse = true;
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if state.take_middle_replay() {
           replay_middle_click();
         }
