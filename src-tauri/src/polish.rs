@@ -259,7 +259,7 @@ pub fn endpoint(base_url: &str, api_format: &str) -> String {
 }
 
 fn standard_timeout(chars: usize) -> Duration {
-  Duration::from_secs((2 + (chars / 150) as u64).min(8))
+  Duration::from_secs((6 + (chars / 150) as u64).min(8))
 }
 
 fn is_deepseek(config: &PolishConfig) -> bool {
@@ -478,6 +478,14 @@ mod tests {
     cfg.custom_prompt = "只加句号".into();
     let prompt = plan(&cfg, "我们明天下午三点开会好不好").unwrap().system;
     assert_eq!(prompt, "只加句号");
+  }
+
+  #[test]
+  fn standard_timeout_starts_at_six_seconds_and_stops_at_eight() {
+    assert_eq!(standard_timeout(0), Duration::from_secs(6));
+    assert_eq!(standard_timeout(149), Duration::from_secs(6));
+    assert_eq!(standard_timeout(150), Duration::from_secs(7));
+    assert_eq!(standard_timeout(5000), Duration::from_secs(8));
   }
 
   #[test]
