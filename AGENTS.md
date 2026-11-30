@@ -176,6 +176,14 @@ cloud provider (OpenRouter/OpenAI), and inserts the text into the focused app.
   toggling the lock) and `take_caps_replay` owes one replayed toggle after every press shorter than `CANCEL_THRESHOLD`,
   except the press that stops a locked recording (the two lock taps already toggled twice). Replayed events pass the
   hook through `CAPS_REPLAY_PENDING`. `GetAsyncKeyState` never sees a swallowed key, so the key-up resync must not poll it.
+  The mouse trigger (`mouse_trigger`, off by default, Windows only, set by `set_mouse_trigger`) records while the
+  middle button is held, next to the keyboard shortcut. The hook swallows both halves of the button (`swallow_middle`
+  keeps a press and its release together even if the setting changes in between). A press under `CANCEL_THRESHOLD`
+  cancels and owes one replayed middle click (`take_middle_replay`), so closing a tab still works; it passes the hook
+  through `MIDDLE_REPLAY_PENDING`. It is hold-to-talk only, with no double-tap lock. While it records, the keyboard
+  shortcut and typed keys do not stop or cancel it (Escape does), and while a keyboard recording runs it only replays
+  clicks. It never feeds the shortcut tester. Like Caps Lock, a swallowed button is invisible to `GetAsyncKeyState`,
+  so a lost button-up is not resynced: the next click ends that recording.
   It emits start/stop/cancel events. While the shortcut tester is open (`set_hotkey_probe`, the
   onboarding shortcut step and Settings) and the main window has focus, gestures go to the
   `hotkey-probe` event instead of recording. `STOP_DEBOUNCE` (250 ms) absorbs an accidental

@@ -447,6 +447,22 @@
               <!-- Filled by shortcut-picker.js: the choices plus a live tester. -->
               <div id="shortcutPicker"></div>
             </div>
+
+            <!-- Windows only: its keyboard hook can keep the button from other programs. -->
+            <div class="setting-item hidden" id="mouseTriggerItem">
+              <div class="setting-info">
+                <div class="setting-title" data-i18n="settings.mouseTrigger.title">Mouse trigger</div>
+                <div class="setting-description" data-i18n="settings.mouseTrigger.description">
+                  Hold the button to talk; release to finish. A click shorter than half a second still works as a normal middle click, but middle-button dragging stops working. Holding the button does not move the cursor, so click into the text box first.
+                </div>
+              </div>
+              <div class="setting-control">
+                <select class="input model-select" id="mouseTriggerSelect" title="Choose a mouse button" data-i18n="settings.mouseTrigger.selectTitle" data-i18n-attr="title">
+                  <option value="" data-i18n="settings.mouseTrigger.off">Off</option>
+                  <option value="middle" data-i18n="settings.mouseTrigger.middle">Middle button</option>
+                </select>
+              </div>
+            </div>
           </div>
 
           <div class="setting-group" id="dictationOptions">

@@ -277,6 +277,9 @@ pub enum KeyEvent {
 
 #[derive(Debug)]
 pub enum HotkeyMsg {
+  /// The mouse trigger (the middle button, Windows only) went down or came up.
+  #[cfg_attr(not(windows), allow(dead_code))]
+  MiddleButton(bool),
   /// A key event and, where the platform reports it, the PID of the process
   /// that posted it (0 for hardware input on macOS).
   KeyEvent(KeyEvent, Option<i64>),
@@ -409,6 +412,14 @@ pub struct HotkeyState {
   /// A short Caps Lock press ended: the hook swallowed it, so one toggle is
   /// owed to the system (see `take_caps_replay`).
   replay_caps: bool,
+  /// When the mouse trigger went down, while it is held.
+  middle_down_at: Option<Instant>,
+  /// The current recording was started by the mouse trigger: it is hold-to-talk
+  /// only, and the keyboard shortcut neither stops nor locks it.
+  mouse_recording: bool,
+  /// A short middle click ended: the hook swallowed it, so one click is owed to
+  /// the system (see `take_middle_replay`).
+  replay_middle: bool,
 }
 
 impl HotkeyState {
@@ -428,6 +439,9 @@ impl HotkeyState {
       resync_suspects: Vec::new(),
       caps_pressed_at: None,
       replay_caps: false,
+      middle_down_at: None,
+      mouse_recording: false,
+      replay_middle: false,
     }
   }
 
@@ -438,6 +452,56 @@ impl HotkeyState {
   #[cfg_attr(not(windows), allow(dead_code))]
   pub fn take_caps_replay(&mut self) -> bool {
     std::mem::take(&mut self.replay_caps)
+  }
+
+  /// Whether a short middle click just ended, so the caller replays it.
+  #[cfg_attr(not(windows), allow(dead_code))]
+  pub fn take_middle_replay(&mut self) -> bool {
+    std::mem::take(&mut self.replay_middle)
+  }
+
+  /// The mouse trigger: held, it records; a press shorter than
+  /// CANCEL_THRESHOLD is an ordinary middle click. There is no double-tap lock,
+  /// because two quick clicks (closing two tabs) are common. While a keyboard
+  /// recording runs, it leaves that recording alone.
+  pub fn handle_mouse(&mut self, down: bool, now: Instant) {
+    if down {
+      // A second press without a release means the release was lost. Keep the
+      // first press time, so the click that follows ends the dictation as a
+      // hold instead of discarding it as a short press.
+      if self.middle_down_at.is_some() {
+        return;
+      }
+      self.middle_down_at = Some(now);
+      if self.mouse_recording {
+        // Pressed again inside STOP_DEBOUNCE: the recording goes on.
+        self.stop_deadline = None;
+      } else if !self.is_recording {
+        self.is_recording = true;
+        self.mouse_recording = true;
+        self.record_started_at = Some(now);
+        self.stop_deadline = None;
+        self.pending.push(Action::Start);
+      }
+      return;
+    }
+    let Some(pressed_at) = self.middle_down_at.take() else {
+      return;
+    };
+    if now.saturating_duration_since(pressed_at) < CANCEL_THRESHOLD {
+      self.replay_middle = true;
+    }
+    if !self.mouse_recording {
+      return;
+    }
+    let short = self
+      .record_started_at
+      .is_some_and(|started| now.saturating_duration_since(started) < CANCEL_THRESHOLD);
+    if short {
+      self.finish_recording(Action::Cancel);
+    } else {
+      self.stop_deadline = Some(now + STOP_DEBOUNCE);
+    }
   }
 
   fn combo_held(&self) -> bool {
@@ -546,6 +610,10 @@ impl HotkeyState {
           self.handle_non_modifier_press(now);
           return;
         }
+        // Modifiers are still tracked, but none of them acts on a mouse recording.
+        if self.mouse_recording {
+          return;
+        }
 
         if let Some(lock) = self.lock {
           // The locking press itself cannot form the combo again; any later
@@ -601,7 +669,7 @@ impl HotkeyState {
           }
         }
         let is_modifier = if caps_key && !self.record_shortcut.caps { false } else { self.modifiers.release(key) };
-        if !is_modifier {
+        if !is_modifier || self.mouse_recording {
           return;
         }
 
@@ -649,6 +717,10 @@ impl HotkeyState {
   }
 
   fn handle_non_modifier_press(&mut self, now: Instant) {
+    // Typing while the middle button is held is not a combo key.
+    if self.mouse_recording {
+      return;
+    }
     // A locked recording runs while the user may type elsewhere; only Escape
     // or the combo ends it. A key pressed while the combo is down to stop it
     // means the combo was part of a shortcut: keep recording.
@@ -693,6 +765,7 @@ impl HotkeyState {
   }
 
   fn reset_recording(&mut self) {
+    self.mouse_recording = false;
     self.is_recording = false;
     self.record_started_at = None;
     self.stop_deadline = None;
@@ -705,7 +778,7 @@ impl HotkeyState {
     if let Some(deadline) = self.stop_deadline {
       if now >= deadline {
         self.stop_deadline = None;
-        if self.is_recording && !self.combo_held() {
+        if self.is_recording && (self.mouse_recording || !self.combo_held()) {
           self.finish_recording(Action::Stop);
         }
       }
@@ -766,6 +839,55 @@ fn spawn_os_listener(handle: HotkeyHandle) {
     .expect("failed to spawn hotkey listener thread");
 }
 
+/// Set while the mouse trigger is on: the hook swallows the middle button.
+#[cfg(windows)]
+static SWALLOW_MIDDLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// How many of the middle button events the hook sees next are our own replay.
+#[cfg(windows)]
+static MIDDLE_REPLAY_PENDING: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Turn the mouse trigger on or off. Only the Windows hook takes the middle
+/// button away from other programs, so elsewhere this does nothing.
+pub fn set_mouse_trigger(trigger: &str) {
+  #[cfg(windows)]
+  SWALLOW_MIDDLE.store(
+    trigger == crate::settings::MOUSE_TRIGGER_MIDDLE,
+    std::sync::atomic::Ordering::Relaxed,
+  );
+  #[cfg(not(windows))]
+  let _ = trigger;
+}
+
+/// Whether the hook keeps a middle button event to itself. A release is
+/// swallowed exactly when its press was, so applications never see half a
+/// click, even if the setting changes while the button is down.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn swallow_middle(enabled: bool, press: bool, held: &mut bool) -> bool {
+  if press {
+    *held = enabled;
+    enabled
+  } else {
+    std::mem::take(held)
+  }
+}
+
+/// Give the system the middle click the hook swallowed, at the pointer's
+/// current position. Same pass-through counter as the Caps Lock replay.
+#[cfg(windows)]
+fn replay_middle_click() {
+  use std::sync::atomic::Ordering;
+  MIDDLE_REPLAY_PENDING.store(2, Ordering::SeqCst);
+  let sent = rdev::simulate(&rdev::EventType::ButtonPress(rdev::Button::Middle))
+    .and_then(|()| rdev::simulate(&rdev::EventType::ButtonRelease(rdev::Button::Middle)));
+  if sent.is_err() {
+    log::warn!("hotkey: could not replay the middle click");
+  }
+  thread::spawn(|| {
+    thread::sleep(Duration::from_millis(500));
+    MIDDLE_REPLAY_PENDING.store(0, Ordering::SeqCst);
+  });
+}
+
 /// Set while the record shortcut is the left Alt key alone: the hook then
 /// swallows Alt's auto-repeat key-downs (see `spawn_os_listener`).
 #[cfg(windows)]
@@ -821,8 +943,26 @@ fn spawn_os_listener(handle: HotkeyHandle) {
     .spawn(move || {
       // (alt is down, when its last key-down arrived). `grab` wants an `Fn`.
       let alt = std::sync::Mutex::new((false, None::<Instant>));
+      let middle_held = std::sync::Mutex::new(false);
       if let Err(error) = rdev::grab(move |event| {
         use std::sync::atomic::Ordering;
+        if let rdev::EventType::ButtonPress(rdev::Button::Middle) | rdev::EventType::ButtonRelease(rdev::Button::Middle) =
+          event.event_type
+        {
+          if MIDDLE_REPLAY_PENDING
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+          {
+            return Some(event);
+          }
+          let press = matches!(event.event_type, rdev::EventType::ButtonPress(_));
+          let enabled = SWALLOW_MIDDLE.load(Ordering::Relaxed);
+          if swallow_middle(enabled, press, &mut middle_held.lock().unwrap()) {
+            let _ = handle.tx.send(HotkeyMsg::MiddleButton(press));
+            return None;
+          }
+          return Some(event);
+        }
         if let rdev::EventType::KeyPress(Key::CapsLock) | rdev::EventType::KeyRelease(Key::CapsLock) = event.event_type {
           // Our own replay of the toggle: let the system have it.
           if CAPS_REPLAY_PENDING
@@ -1190,6 +1330,16 @@ fn run_state_thread(app: AppHandle, rx: Receiver<HotkeyMsg>, initial_shortcut: S
           }
         }
       }
+      Ok(HotkeyMsg::MiddleButton(down)) => {
+        state.handle_mouse(down, now);
+        if state.mouse_recording {
+          trace.mouse = true;
+        }
+        #[cfg(windows)]
+        if state.take_middle_replay() {
+          replay_middle_click();
+        }
+      }
       Ok(HotkeyMsg::UpdateShortcut(shortcut)) => {
         if let Some(parsed) = Shortcut::parse(&shortcut) {
           #[cfg(windows)]
@@ -1239,7 +1389,8 @@ fn run_state_thread(app: AppHandle, rx: Receiver<HotkeyMsg>, initial_shortcut: S
     state.handle_tick(now);
     for action in state.drain_actions() {
       if action == Action::Start {
-        probe_session = probe && main_window_focused(&app);
+        // The tester is for the keyboard shortcut; the mouse trigger dictates.
+        probe_session = probe && !state.mouse_recording && main_window_focused(&app);
       }
       if probe_session {
         let event = ProbeEvent { action: Some(probe_action_label(action)), ..probe_keys(&state) };
@@ -1307,6 +1458,8 @@ struct HoldTrace {
   broken: Option<ComboBreak>,
   last_stop_at: Option<Instant>,
   locked: bool,
+  /// The recording was started by the mouse trigger.
+  mouse: bool,
 }
 
 impl HoldTrace {
@@ -1319,7 +1472,7 @@ impl HoldTrace {
     now: Instant,
   ) -> Option<String> {
     // A locked recording is meant to run with the keys up.
-    if !state.is_recording || state.lock.is_some() {
+    if !state.is_recording || state.lock.is_some() || state.mouse_recording {
       return None;
     }
     let held = state.combo_held();
@@ -1363,6 +1516,7 @@ impl HoldTrace {
           .map_or(-1, |started| now.saturating_duration_since(started).as_millis() as i64);
         self.last_stop_at = Some(now);
         let locked = std::mem::take(&mut self.locked);
+        let mouse = std::mem::take(&mut self.mouse);
         let line = match self.broken.take() {
           Some(broken) => format!(
             "hotkey stop held_ms={held_ms} release_key={} release_pid={} debounce_ms={}",
@@ -1371,6 +1525,7 @@ impl HoldTrace {
             now.saturating_duration_since(broken.at).as_millis(),
           ),
           // A locked recording, ended by a press or its time limit.
+          None if mouse => format!("hotkey stop held_ms={held_ms} release_key=middle_button"),
           None if locked => format!("hotkey stop held_ms={held_ms} mode=locked"),
           None => format!("hotkey stop held_ms={held_ms} release_key=unobserved"),
         };
@@ -1382,6 +1537,7 @@ impl HoldTrace {
         Some(format!("hotkey lock id={lock_id}"))
       }
       Action::Cancel | Action::Tap => {
+        self.mouse = false;
         self.started_at = None;
         self.broken = None;
         self.locked = false;
@@ -1830,6 +1986,118 @@ mod tests {
     assert!(Shortcut::parse("RightShift").is_none());
     assert!(Shortcut::parse("Alt+RightAlt").is_none());
     assert_eq!(Shortcut::parse("Win+Ctrl").unwrap().canonical(), "Ctrl+Meta");
+  }
+
+  fn mouse_state() -> HotkeyState {
+    HotkeyState::new(Shortcut::parse("Ctrl+Shift").unwrap())
+  }
+
+  #[test]
+  fn holding_the_middle_button_records_and_owes_no_click() {
+    let mut state = mouse_state();
+    let t0 = Instant::now();
+    state.handle_mouse(true, t0);
+    assert_eq!(state.drain_actions(), vec![Action::Start]);
+    state.handle_mouse(false, t0 + ms(900));
+    assert!(!state.take_middle_replay());
+    state.handle_tick(t0 + ms(900) + STOP_DEBOUNCE);
+    assert_eq!(state.drain_actions(), vec![Action::Stop]);
+  }
+
+  #[test]
+  fn a_short_middle_click_cancels_and_is_given_back() {
+    let mut state = mouse_state();
+    let t0 = Instant::now();
+    state.handle_mouse(true, t0);
+    state.handle_mouse(false, t0 + ms(120));
+    assert_eq!(state.drain_actions(), vec![Action::Start, Action::Cancel]);
+    assert!(state.take_middle_replay());
+    assert!(!state.take_middle_replay(), "one click is owed once");
+  }
+
+  #[test]
+  fn two_quick_middle_clicks_never_lock() {
+    let mut state = mouse_state();
+    let t0 = Instant::now();
+    for at in [0, 200] {
+      state.handle_mouse(true, t0 + ms(at));
+      state.handle_mouse(false, t0 + ms(at + 100));
+      assert_eq!(state.drain_actions(), vec![Action::Start, Action::Cancel]);
+      assert!(state.take_middle_replay());
+    }
+    assert!(state.next_deadline().is_none());
+  }
+
+  #[test]
+  fn keys_typed_or_the_shortcut_released_do_not_end_a_middle_button_recording() {
+    let mut state = mouse_state();
+    let t0 = Instant::now();
+    state.handle_mouse(true, t0);
+    state.handle_event(KeyEvent::Press(Key::KeyA), t0 + ms(100));
+    state.handle_event(KeyEvent::Press(Key::ControlLeft), t0 + ms(600));
+    state.handle_event(KeyEvent::Press(Key::ShiftLeft), t0 + ms(610));
+    state.handle_event(KeyEvent::Release(Key::ShiftLeft), t0 + ms(700));
+    state.handle_event(KeyEvent::Release(Key::ControlLeft), t0 + ms(710));
+    state.handle_tick(t0 + ms(2000));
+    assert_eq!(state.drain_actions(), vec![Action::Start]);
+  }
+
+  #[test]
+  fn a_held_shortcut_does_not_keep_a_released_middle_button_recording() {
+    let mut state = mouse_state();
+    let t0 = Instant::now();
+    state.handle_mouse(true, t0);
+    state.handle_event(KeyEvent::Press(Key::ControlLeft), t0 + ms(100));
+    state.handle_event(KeyEvent::Press(Key::ShiftLeft), t0 + ms(110));
+    state.handle_mouse(false, t0 + ms(900));
+    state.handle_tick(t0 + ms(900) + STOP_DEBOUNCE);
+    assert_eq!(state.drain_actions(), vec![Action::Start, Action::Stop]);
+  }
+
+  #[test]
+  fn escape_cancels_a_middle_button_recording() {
+    let mut state = mouse_state();
+    let t0 = Instant::now();
+    state.handle_mouse(true, t0);
+    state.handle_event(KeyEvent::Press(Key::Escape), t0 + ms(900));
+    state.handle_mouse(false, t0 + ms(1500));
+    assert_eq!(state.drain_actions(), vec![Action::Start, Action::Cancel]);
+    assert!(!state.take_middle_replay());
+  }
+
+  #[test]
+  fn a_middle_click_leaves_a_keyboard_recording_alone() {
+    let mut state = mouse_state();
+    let t0 = Instant::now();
+    state.handle_event(KeyEvent::Press(Key::ControlLeft), t0);
+    state.handle_event(KeyEvent::Press(Key::ShiftLeft), t0 + ms(10));
+    state.handle_mouse(true, t0 + ms(800));
+    state.handle_mouse(false, t0 + ms(900));
+    assert!(state.take_middle_replay());
+    state.handle_tick(t0 + ms(2000));
+    assert_eq!(state.drain_actions(), vec![Action::Start]);
+  }
+
+  #[test]
+  fn after_a_missed_button_release_the_next_click_ends_the_dictation() {
+    let mut state = mouse_state();
+    let t0 = Instant::now();
+    state.handle_mouse(true, t0);
+    state.handle_mouse(true, t0 + ms(5000));
+    state.handle_mouse(false, t0 + ms(5100));
+    assert!(!state.take_middle_replay());
+    state.handle_tick(t0 + ms(5100) + STOP_DEBOUNCE);
+    assert_eq!(state.drain_actions(), vec![Action::Start, Action::Stop]);
+  }
+
+  #[test]
+  fn the_hook_swallows_a_release_only_if_it_swallowed_the_press() {
+    let mut held = false;
+    assert!(!swallow_middle(false, true, &mut held));
+    assert!(!swallow_middle(true, false, &mut held), "enabled while the button was down");
+    assert!(swallow_middle(true, true, &mut held));
+    assert!(swallow_middle(false, false, &mut held), "disabled while the button was down");
+    assert!(!held);
   }
 
   #[cfg(windows)]

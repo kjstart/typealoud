@@ -646,6 +646,8 @@ pub fn save_settings(
     config.local_gpu_device = existing.local_gpu_device.clone();
     // Set by set_record_shortcut and dismiss_shortcut_prompt; not a form field.
     config.shortcut_prompt_seen = existing.shortcut_prompt_seen;
+    // Saved on its own by set_mouse_trigger.
+    config.mouse_trigger = existing.mouse_trigger.clone();
     config.shortcut = settings::normalize_record_shortcut(&config.shortcut);
     config.nemotron_latency_ms =
       settings::normalize_nemotron_latency_ms(config.nemotron_latency_ms);
@@ -729,6 +731,21 @@ pub fn set_record_shortcut(
   }
   broadcast_settings_updates(&app, &config).map_err(stringify_error)?;
   Ok(canonical)
+}
+
+/// The mouse trigger is saved on its own, next to the shortcut picker. Returns
+/// the stored value.
+#[tauri::command]
+pub fn set_mouse_trigger(trigger: String) -> Result<String, String> {
+  let trigger = settings::normalize_mouse_trigger(&trigger).to_string();
+  log::info!("command:set_mouse_trigger trigger={trigger:?}");
+  settings::mutate_config(|config| {
+    config.mouse_trigger = trigger.clone();
+    Ok(())
+  })
+  .map_err(stringify_error)?;
+  crate::hotkey::set_mouse_trigger(&trigger);
+  Ok(trigger)
 }
 
 /// The one-time "new shortcuts" prompt was closed, whether or not the key changed.

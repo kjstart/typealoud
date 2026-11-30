@@ -359,6 +359,14 @@
             "Hold this shortcut to talk; release to finish.",
           selectTitle: "Select recording shortcut",
         },
+        mouseTrigger: {
+          title: "Mouse trigger",
+          description:
+            "Hold the button to talk; release to finish. A click shorter than half a second still works as a normal middle click, but middle-button dragging stops working. Holding the button does not move the cursor, so click into the text box first.",
+          selectTitle: "Choose a mouse button",
+          off: "Off",
+          middle: "Middle button",
+        },
         accessibility: {
           title: "Accessibility Permission",
           description: "Required for global hotkeys and automatic text insertion.",
@@ -1089,6 +1097,14 @@
           description:
             "按住这个快捷键说话，松手结束。",
           selectTitle: "选择录音快捷键",
+        },
+        mouseTrigger: {
+          title: "鼠标触发键",
+          description:
+            "按住说话，松手结束。短于半秒的点击仍是正常的中键单击，但按住中键拖动会失效。按住中键不会移动光标，请先用左键点进输入框。",
+          selectTitle: "选择鼠标按键",
+          off: "关闭",
+          middle: "鼠标中键",
         },
         accessibility: {
           title: "辅助功能权限",

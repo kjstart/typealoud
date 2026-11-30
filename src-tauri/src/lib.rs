@@ -214,6 +214,7 @@ pub fn run() {
       let accessibility = commands::current_accessibility_granted();
       *app.state::<state::AppState>().accessibility.lock().unwrap() = Some(accessibility);
 
+      hotkey::set_mouse_trigger(&config.mouse_trigger);
       let hotkey_handle = hotkey::start_listener(&app.handle(), config.shortcut.clone());
       *app.state::<state::AppState>().hotkey.lock().unwrap() = Some(hotkey_handle);
 
@@ -335,6 +336,7 @@ pub fn run() {
       commands::set_onboarding_completed,
       commands::set_usage_stats,
       commands::set_record_shortcut,
+      commands::set_mouse_trigger,
       commands::set_hotkey_probe,
       commands::dismiss_shortcut_prompt,
       commands::set_gpu_device,

@@ -1149,6 +1149,28 @@ function renderGpuDeviceSelect(status, gpuSelected) {
   deviceSelect.value = status.device || devices[0].id;
 }
 
+// Saved on its own, like the shortcut picker above it.
+function renderMouseTrigger() {
+  const item = document.getElementById("mouseTriggerItem");
+  const select = document.getElementById("mouseTriggerSelect");
+  if (!item || !select) return;
+  item.classList.toggle("hidden", currentSettings.os !== "windows");
+  select.value = currentSettings.mouseTrigger || "";
+}
+
+async function handleMouseTriggerChange(event) {
+  // Keep the settings form's autosave out of it.
+  event.stopPropagation();
+  try {
+    currentSettings.mouseTrigger = await ipc.invoke("set-mouse-trigger", event.target.value);
+    showSaveStatus("ok", translate("settings.saved"));
+  } catch (error) {
+    console.error("Failed to change the mouse trigger:", error);
+    showSaveStatus("error", translate("settings.saveError"));
+  }
+  renderMouseTrigger();
+}
+
 async function handleGpuDeviceChange(event) {
   // Saved on its own: keep the settings form's autosave out of it.
   event.stopPropagation();
@@ -1848,6 +1870,9 @@ function bindEventHandlers() {
   document
     .getElementById("localGpuDeviceSelect")
     ?.addEventListener("change", (event) => void handleGpuDeviceChange(event));
+  document
+    .getElementById("mouseTriggerSelect")
+    ?.addEventListener("change", (event) => void handleMouseTriggerChange(event));
   document.getElementById("localModelDeleteBtn")?.addEventListener("click", () => {
     void handleLocalModelDelete();
   });
@@ -2365,6 +2390,7 @@ async function loadSettings() {
     }
 
     renderShortcutPicker();
+    renderMouseTrigger();
     setSelectValue(uiLanguageSelect, currentSettings.uiLanguage || "auto", "auto");
     setSelectValue(themeSelect, normalizeThemePref(currentSettings.uiTheme), "elegant");
     setSelectValue(languageSelect, currentSettings.language || "auto", "auto");

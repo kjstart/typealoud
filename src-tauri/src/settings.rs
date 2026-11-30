@@ -167,6 +167,11 @@ pub struct AppConfig {
   /// one-time "new shortcuts" prompt; see `shortcut_prompt_due`.
   #[serde(default)]
   pub shortcut_prompt_seen: bool,
+  /// A mouse button that records while held, next to the keyboard shortcut:
+  /// "" (off) or "middle". Windows only. Set by `set_mouse_trigger`, never by
+  /// the settings form.
+  #[serde(default)]
+  pub mouse_trigger: String,
   /// The Qwen size last used ("qwen3-asr-0.6b-q8_0" | "qwen3-asr-1.7b-q8_0"),
   /// so switching back to Qwen from a cloud engine returns to it. Empty means
   /// the default size. Kept up to date by `remember_qwen_model`.
@@ -212,6 +217,7 @@ impl Default for AppConfig {
       local_keep_warm_minutes: default_keep_warm_minutes(),
       onboarding_completed: false,
       shortcut_prompt_seen: false,
+      mouse_trigger: String::new(),
       qwen_model: String::new(),
       usage_stats: default_usage_stats(),
       debug_save_audio: false,
@@ -290,6 +296,8 @@ pub struct SettingsPayload {
   /// Whether the main window should offer the shortcut picker once, for an
   /// existing install still on one of the two original shortcuts.
   pub shortcut_prompt_due: bool,
+  /// "" (off) or "middle"; see `AppConfig::mouse_trigger`.
+  pub mouse_trigger: String,
   /// Whether local engines are offered on this build. This remains independent
   /// of model download state and the hardware recommendation in local_tier.
   pub local_capable: bool,
@@ -350,6 +358,7 @@ impl SettingsPayload {
       onboarding_completed: config.onboarding_completed,
       files_page_enabled: crate::file_transcription::PAGE_ENABLED,
       shortcut_prompt_due: shortcut_prompt_due(config),
+      mouse_trigger: normalize_mouse_trigger(&config.mouse_trigger).into(),
       local_capable: crate::platform::supports_local_first(),
       local_tier: crate::hardware::local_tier(),
       qwen_model: preferred_qwen_model(config).into(),
@@ -576,6 +585,17 @@ pub fn selected_api_key(config: &AppConfig) -> String {
     "openai" => config.api_key_openai.clone(),
     OPENROUTER_PROVIDER => config.api_key_openrouter.clone(),
     _ => String::new(),
+  }
+}
+
+pub const MOUSE_TRIGGER_MIDDLE: &str = "middle";
+
+/// Anything this build does not know means off.
+pub fn normalize_mouse_trigger(value: &str) -> &'static str {
+  if value == MOUSE_TRIGGER_MIDDLE {
+    MOUSE_TRIGGER_MIDDLE
+  } else {
+    ""
   }
 }
 
@@ -823,6 +843,14 @@ mod tests {
     assert_eq!(normalize_record_shortcut("Alt"), DEFAULT_RECORD_SHORTCUT);
     assert_eq!(normalize_record_shortcut("RightShift"), DEFAULT_RECORD_SHORTCUT);
     assert_eq!(normalize_record_shortcut("Ctrl+Bogus"), DEFAULT_RECORD_SHORTCUT);
+  }
+
+  #[test]
+  fn the_mouse_trigger_is_off_unless_it_names_a_known_button() {
+    assert_eq!(AppConfig::default().mouse_trigger, "");
+    assert_eq!(normalize_mouse_trigger("middle"), "middle");
+    assert_eq!(normalize_mouse_trigger(""), "");
+    assert_eq!(normalize_mouse_trigger("left"), "");
   }
 
   #[test]
