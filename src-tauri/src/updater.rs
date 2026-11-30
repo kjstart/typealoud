@@ -12,6 +12,26 @@ const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(30);
 /// Interval between automatic checks while the app stays running.
 const PERIODIC_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// Off in this fork. The endpoints and the signing key in tauri.conf.json belong
+/// to the upstream project, so a newer upstream release would download, verify
+/// and replace this build, dropping everything the fork added. Turn it on only
+/// after both point at this fork's own releases.
+const SELF_UPDATE_ENABLED: bool = false;
+
+/// The state to report instead of checking, or `None` when this install may
+/// update itself.
+fn unavailable_state(store_install: bool) -> Option<&'static str> {
+  if store_install {
+    // The Microsoft Store owns updates of its package; ours can't replace files
+    // under WindowsApps anyway.
+    Some("storeManaged")
+  } else if !SELF_UPDATE_ENABLED {
+    Some("disabled")
+  } else {
+    None
+  }
+}
+
 /// A fully-downloaded update waiting for the user to restart.
 pub struct PendingUpdate {
   pub update: tauri_plugin_updater::Update,
@@ -24,6 +44,7 @@ pub struct PendingUpdate {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateStatus {
   /// idle | checking | downloading | ready | upToDate | error | storeManaged
+  /// | disabled
   pub state: String,
   /// Version of the available/downloaded update, when known.
   pub version: Option<String>,
@@ -93,10 +114,8 @@ fn updater_for(app: &AppHandle) -> tauri_plugin_updater::Result<tauri_plugin_upd
 /// Check the manifest and, if a newer version exists, download it fully.
 /// Returns the final status (also stored + emitted as `update-status`).
 pub async fn check_and_download(app: &AppHandle) -> UpdateStatus {
-  // The Microsoft Store owns updates of its package; ours can't replace files
-  // under WindowsApps anyway.
-  if crate::platform::is_store_install() {
-    let status = UpdateStatus::new("storeManaged", None, None);
+  if let Some(state) = unavailable_state(crate::platform::is_store_install()) {
+    let status = UpdateStatus::new(state, None, None);
     set_status(app, status.clone());
     return status;
   }
@@ -190,11 +209,11 @@ pub fn install_pending_and_restart(app: &AppHandle) -> Result<(), String> {
 /// Stops once an update is downloaded (the user restarts whenever they like).
 /// Dev builds never self-update.
 pub fn spawn_periodic_checks(app: AppHandle) {
-  if crate::platform::is_store_install() {
+  if let Some(state) = unavailable_state(crate::platform::is_store_install()) {
     // Stored so the pages that ask later (`get_update_status`) hide their
     // update controls.
-    log::info!("updater:store-managed");
-    set_status(&app, UpdateStatus::new("storeManaged", None, None));
+    log::info!("updater:unavailable state={state}");
+    set_status(&app, UpdateStatus::new(state, None, None));
     return;
   }
   if cfg!(debug_assertions) {
@@ -275,6 +294,24 @@ mod endpoint_order_tests {
     let endpoints: Vec<String> = serde_json::from_value(config["plugins"]["updater"]["endpoints"].clone()).unwrap();
     assert!(endpoints[0].starts_with("https://github.com/"), "{endpoints:?}");
     assert!(endpoints.iter().any(|url| crate::local_asr::is_cn_mirror(url)), "{endpoints:?}");
+  }
+}
+
+#[cfg(test)]
+mod self_update_switch_tests {
+  use super::{unavailable_state, SELF_UPDATE_ENABLED};
+
+  // This fork must never install the upstream project's releases: the endpoints
+  // and the signing key in tauri.conf.json are still upstream's.
+  #[test]
+  fn this_fork_never_checks_for_updates() {
+    assert!(!SELF_UPDATE_ENABLED);
+    assert_eq!(unavailable_state(false), Some("disabled"));
+  }
+
+  #[test]
+  fn a_store_install_still_reports_the_store() {
+    assert_eq!(unavailable_state(true), Some("storeManaged"));
   }
 }
 

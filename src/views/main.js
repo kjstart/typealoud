@@ -713,8 +713,8 @@ function renderSidebarVersion() {
   } else if (updateStatus.state === "checking") {
     action.textContent = t("update.checkingShort");
     row.title = "";
-  } else if (updateStatus.state === "storeManaged") {
-    // Microsoft Store build: nothing to check from here.
+  } else if (updateStatus.state === "storeManaged" || updateStatus.state === "disabled") {
+    // Microsoft Store build, or self-update turned off: nothing to check from here.
     action.textContent = "";
     row.title = "";
   } else {

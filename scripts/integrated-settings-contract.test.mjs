@@ -237,6 +237,13 @@ test("new Settings page labels exist in both locales", () => {
   }
 });
 
+test("with self-update disabled, the pages offer no update controls", () => {
+  assert.match(mainJs, /updateStatus\.state === "storeManaged" \|\| updateStatus\.state === "disabled"/);
+  assert.match(settingsJs, /state === "ready" \|\| state === "storeManaged" \|\| state === "disabled"/);
+  assert.match(settingsJs, /translate\("settings\.updates\.disabled"/);
+  assert.equal(i18nJs.match(/disabled: "v\{version\} — /g)?.length, 2);
+});
+
 test("software update is reachable without the tray or three clicks", () => {
   // The tray entry is invisible once the menu-bar icon overflows, which left
   // Settings -> App -> scroll as the only route to a downloaded build.

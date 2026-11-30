@@ -497,6 +497,7 @@
           upToDate: "v{version} — up to date",
           error: "Couldn't check for updates. Try again later.",
           storeManaged: "v{version} — updated through Microsoft Store",
+          disabled: "v{version} — automatic updates are off",
         },
         usageStats: {
           title: "Anonymous usage statistics",
@@ -1233,6 +1234,7 @@
           upToDate: "v{version} — 已是最新",
           error: "检查更新失败，请稍后再试。",
           storeManaged: "v{version} — 由 Microsoft Store 自动更新",
+          disabled: "v{version} — 自动更新已关闭",
         },
         usageStats: {
           title: "匿名使用统计",

@@ -153,7 +153,11 @@ cloud provider (OpenRouter/OpenAI), and inserts the text into the focused app.
   engines, and disables it only for Qwen. The dictionary prompt doesn't reach Nemotron.
 - `native_capture.rs` — macOS-only CoreAudio capture (cpal) that streams 16 kHz PCM16 to the
   frontend over a binary Channel; see `docs/audio-capture.md`.
-- `updater.rs` — auto-update: background check of `latest.json` at startup and every 24 h (skipped
+- `updater.rs` — **self-update is off in this fork** (`SELF_UPDATE_ENABLED = false`): no check, download or
+  install, the status is `disabled` and the pages hide the update controls. The endpoints and the pubkey in
+  `tauri.conf.json` are still the upstream project's, so a newer upstream release would verify and replace this
+  build. Don't turn it on, including when merging upstream, until both point at this fork's own releases (the
+  localhost e2e harness needs it on too). When on, it is auto-update: background check of `latest.json` at startup and every 24 h (skipped
   in debug builds; GitHub first, the `typealoud.app/download` mirror first in mainland China
   time zones, see `RELEASING.md` "Distribution"), silent download, a single `update-status` event channel
   (idle | checking | downloading | ready | upToDate | error | storeManaged); install + restart only

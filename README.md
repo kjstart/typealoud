@@ -30,7 +30,7 @@ Grab the latest installer from the [Releases page](https://github.com/hellotaota
 - **Windows** — the `_x64-setup.exe` (or `.msi`)
 - **Linux** — the `.AppImage` (portable), `.deb` (Debian/Ubuntu), or `.rpm` (Fedora/RHEL)
 
-Once installed, TypeAloud keeps itself up to date. The other files on the Releases page (`*.sig`, `latest.json`, `*.app.tar.gz`) are used by the built-in auto-updater — you don't need to download them.
+Automatic updates are turned off in this fork: install a newer build yourself. The other files on the Releases page (`*.sig`, `latest.json`, `*.app.tar.gz`) are used by the built-in auto-updater — you don't need to download them.
 
 ## Installation / Development
 
