@@ -648,8 +648,11 @@ pub fn save_settings(
     config.shortcut_prompt_seen = existing.shortcut_prompt_seen;
     // Saved on its own by set_mouse_trigger.
     config.mouse_trigger = existing.mouse_trigger.clone();
-    // Saved on its own by set_right_double_click_key.
+    // Saved on their own by set_right_click_key and set_right_click_cancels_dictation.
     config.right_double_click_key = existing.right_double_click_key.clone();
+    config.right_left_click_key = existing.right_left_click_key.clone();
+    config.right_middle_click_key = existing.right_middle_click_key.clone();
+    config.right_click_cancels_dictation = existing.right_click_cancels_dictation;
     config.shortcut = settings::normalize_record_shortcut(&config.shortcut);
     config.nemotron_latency_ms =
       settings::normalize_nemotron_latency_ms(config.nemotron_latency_ms);
@@ -750,18 +753,42 @@ pub fn set_mouse_trigger(trigger: String) -> Result<String, String> {
   Ok(trigger)
 }
 
-/// Saved on its own, like the mouse trigger.
+/// The key a right-button gesture types ("double", "left" or "middle"), saved on
+/// its own like the mouse trigger. Returns the stored value.
 #[tauri::command]
-pub fn set_right_double_click_key(key: String) -> Result<String, String> {
-  let key = settings::normalize_right_double_click_key(&key).to_string();
-  log::info!("command:set_right_double_click_key key={key:?}");
-  settings::mutate_config(|config| {
-    config.right_double_click_key = key.clone();
+pub fn set_right_click_key(gesture: String, key: String) -> Result<String, String> {
+  let key = settings::normalize_right_click_key(&key).to_string();
+  log::info!("command:set_right_click_key gesture={gesture:?} key={key:?}");
+  let config = settings::mutate_config(|config| {
+    let slot = match gesture.as_str() {
+      "double" => &mut config.right_double_click_key,
+      "left" => &mut config.right_left_click_key,
+      "middle" => &mut config.right_middle_click_key,
+      other => anyhow::bail!("unknown mouse gesture {other:?}"),
+    };
+    *slot = key.clone();
     Ok(())
   })
   .map_err(stringify_error)?;
-  crate::right_click::set_key(&key);
+  crate::right_click::set_keys(
+    &config.right_double_click_key,
+    &config.right_left_click_key,
+    &config.right_middle_click_key,
+  );
   Ok(key)
+}
+
+/// Whether a right click cancels a middle-button dictation.
+#[tauri::command]
+pub fn set_right_click_cancels_dictation(enabled: bool) -> Result<bool, String> {
+  log::info!("command:set_right_click_cancels_dictation enabled={enabled}");
+  settings::mutate_config(|config| {
+    config.right_click_cancels_dictation = enabled;
+    Ok(())
+  })
+  .map_err(stringify_error)?;
+  crate::hotkey::set_right_click_cancels(enabled);
+  Ok(enabled)
 }
 
 /// The one-time "new shortcuts" prompt was closed, whether or not the key changed.

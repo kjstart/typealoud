@@ -188,6 +188,11 @@ cloud provider (OpenRouter/OpenAI), and inserts the text into the focused app.
   shortcut and typed keys do not stop or cancel it (Escape does), and while a keyboard recording runs it only replays
   clicks. It never feeds the shortcut tester. Like Caps Lock, a swallowed button is invisible to `GetAsyncKeyState`,
   so a lost button-up is not resynced: the next click ends that recording.
+  A right click while the trigger is held cancels that dictation (`right_click_cancels_dictation`, on by default;
+  `cancel_mouse_recording` also drops the pending middle replay). Both mouse hooks route every button through
+  `route_button`, and press order is what separates this from the middle chord in `right_click.rs`: middle down
+  first, a right click cancels; right down first, a middle click is the chord and never starts a dictation. Only the
+  first right click of a hold cancels (`MiddleHold`), so a lost middle release cannot take every later right click.
   It emits start/stop/cancel events. While the shortcut tester is open (`set_hotkey_probe`, the
   onboarding shortcut step and Settings) and the main window has focus, gestures go to the
   `hotkey-probe` event instead of recording. `STOP_DEBOUNCE` (250 ms) absorbs an accidental
@@ -210,20 +215,32 @@ cloud provider (OpenRouter/OpenAI), and inserts the text into the focused app.
   presses: a press not yet seen is still on its way. The hook hands a key over before Windows
   updates that key state, so the check waits 300 ms after any key event and needs two checks in a
   row to agree; without that a just-pressed key reads as up and every hold becomes a tap.
-- `right_click.rs` - double right-click types Tab or Enter (`right_double_click_key`: "" off by default, "tab" or
-  "enter"; Windows and macOS, set by `set_right_double_click_key`; the older `rightDoubleClickTab: true` is read as
-  "tab"). While on, the hook swallows every right button event and one worker thread replays
-  what was not a double click: a single click once `WINDOW` (300 ms) passes without a second press, a press held that
-  long or dragged past `SLOP` at once. Keep all replays on that one thread (it is what keeps their order), keep a
-  release swallowed exactly when its press was, and never send input from inside the hook. Replayed events pass
-  through `Expected` on Windows, whose count expires after `REPLAY_TIMEOUT`; macOS marks them (`mac_mouse.rs`).
-- `mac_mouse.rs` - macOS only: the active CGEventTap behind both mouse features (the keyboard tap stays
-  listen-only). It sits on the keyboard tap's run loop and handles only right and middle buttons and pointer moves;
-  side buttons pass. Events the app posts carry `OWN_EVENT_MARK` in the source-user-data field and pass untouched, so
-  macOS needs no replay counters. Keep it installed with both features off (a release is swallowed exactly when its
-  press was), keep the callback non-blocking (an active tap stalls the pointer while it waits), and re-enable it when
-  macOS disables it. If it cannot be created, only the mouse features are lost. A trackpad two-finger click is a right
-  click here.
+- `right_click.rs` - right-button gestures that type a key (Windows and macOS, all off by default): double
+  right-click (`right_double_click_key`), and a left or middle click while the right button is held
+  (`right_left_click_key`, `right_middle_click_key`). Each is "", "tab", "enter", "shift_enter" or "clear", set by
+  `set_right_click_key`; the older `rightDoubleClickTab: true` is read as double "tab". While any is on, the hook
+  swallows every right button event and gives back what was no gesture. A double-click key alone replays a single
+  click after `WINDOW` (300 ms) and a long press at once. With a chord key, a still press is held back with no time
+  limit and a click is replayed on release (at once without a double-click key). A drag past `SLOP` is always handed
+  over. The order is fixed, right button first, so ordinary left and middle clicks are never delayed; don't add
+  "both buttons together" detection. A side button without a chord key hands the right press over and passes. A chord
+  repeats while the right button stays down, and moving past `CHORD_SLOP` ends it, so a lost right release cannot
+  keep catching left clicks.
+  "clear" is select-all then Backspace, **never Delete** (in a file manager Ctrl+A, Delete removes files), and is
+  skipped when `platform::focus_takes_text` (the insertion guard) says the focus takes no text. The guard allows on
+  uncertainty, so don't give "clear" a more destructive key.
+  The gesture is one shared `Gesture` behind a mutex: the hook decides and queues under the lock (that keeps the
+  order), one worker thread sends everything and runs the timer, and it **never holds the lock while sending**
+  (what it sends comes back through the hook). Keep a release swallowed exactly when its press was, and never send
+  input from inside the hook. Replayed right clicks pass through `Expected` on Windows, whose count expires after
+  `REPLAY_TIMEOUT`; macOS marks them (`mac_mouse.rs`).
+- `mac_mouse.rs` - macOS only: the active CGEventTap behind the mouse shortcuts (the keyboard tap stays
+  listen-only). It sits on the keyboard tap's run loop and handles only left, right and middle buttons and pointer
+  moves; side buttons pass. Events the app posts carry `OWN_EVENT_MARK` in the source-user-data field and pass
+  untouched, so macOS needs no replay counters. Keep it installed with every feature off (a release is swallowed
+  exactly when its press was), keep the callback non-blocking (an active tap stalls the pointer while it waits, and
+  every left click goes through it), and re-enable it when macOS disables it. If it cannot be created, only the mouse
+  features are lost. A trackpad two-finger click is a right click here.
 - `settings.rs` — JSON config in the app data dir, shortcut normalization, auto-launch, model
   defaults and API keys.
 - `history.rs` — the History store (`{ "activities": [...] }`, 200-entry `HISTORY_CAP`, atomic

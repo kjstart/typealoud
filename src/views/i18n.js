@@ -359,20 +359,30 @@
             "Hold this shortcut to talk; release to finish.",
           selectTitle: "Select recording shortcut",
         },
-        mouseTrigger: {
-          title: "Mouse trigger",
-          description:
-            "Hold the button to talk; release to finish. A click shorter than half a second still works as a normal middle click, but middle-button dragging stops working. Holding the button does not move the cursor, so click into the text box first.",
-          selectTitle: "Choose a mouse button",
-          off: "Off",
-          middle: "Middle button",
-        },
-        rightDoubleClick: {
-          title: "Double right-click",
-          description: "Right-click twice quickly to type the chosen key at the text cursor, without opening a menu. While this is on, right-click menus open about 0.3 seconds later.",
-          off: "Off",
-          tab: "Tab key",
-          enter: "Enter key",
+        mouseShortcuts: {
+          title: "Mouse shortcuts",
+          description: "Dictate and press common keys without the keyboard.",
+          hold: {
+            title: "Hold the middle button to talk",
+            description: "Release to finish.",
+          },
+          cancel: {
+            title: "Right-click to cancel",
+            description: "Discard the recording.",
+          },
+          double: {
+            title: "Double right-click",
+            description: "Type the chosen key.",
+          },
+          middleChord: {
+            title: "Hold right, click middle",
+            description: "Click again to repeat.",
+          },
+          leftChord: {
+            title: "Hold right, click left",
+            description: "Click again to repeat.",
+          },
+          keys: { off: "Disabled", tab: "Tab", enter: "Enter", shiftEnter: "Shift+Enter", clear: "Clear the text box" },
         },
         accessibility: {
           title: "Accessibility Permission",
@@ -1106,20 +1116,30 @@
             "按住这个快捷键说话，松手结束。",
           selectTitle: "选择录音快捷键",
         },
-        mouseTrigger: {
-          title: "鼠标触发键",
-          description:
-            "按住说话，松手结束。短于半秒的点击仍是正常的中键单击，但按住中键拖动会失效。按住中键不会移动光标，请先用左键点进输入框。",
-          selectTitle: "选择鼠标按键",
-          off: "关闭",
-          middle: "鼠标中键",
-        },
-        rightDoubleClick: {
-          title: "双击鼠标右键",
-          description: "快速点两下右键，在文字光标处输入所选按键，不弹出菜单。开启后，右键菜单会晚约 0.3 秒出现。",
-          off: "关闭",
-          tab: "Tab 键",
-          enter: "回车键",
+        mouseShortcuts: {
+          title: "鼠标快捷键",
+          description: "不用键盘就能听写和按常用键。",
+          hold: {
+            title: "按住中键语音输入",
+            description: "松手结束。",
+          },
+          cancel: {
+            title: "录音时点右键取消",
+            description: "丢弃本次录音。",
+          },
+          double: {
+            title: "双击右键",
+            description: "输入所选按键。",
+          },
+          middleChord: {
+            title: "按住右键，点中键",
+            description: "可连续点。",
+          },
+          leftChord: {
+            title: "按住右键，点左键",
+            description: "可连续点。",
+          },
+          keys: { off: "禁用", tab: "Tab 键", enter: "回车键", shiftEnter: "Shift+回车", clear: "清除输入区全部内容" },
         },
         accessibility: {
           title: "辅助功能权限",

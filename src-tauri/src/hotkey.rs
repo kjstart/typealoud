@@ -280,6 +280,9 @@ pub enum HotkeyMsg {
   /// The mouse trigger (the middle button, Windows and macOS) went down or came up.
   #[cfg_attr(not(windows), allow(dead_code))]
   MiddleButton(bool),
+  /// A right click while the middle trigger is held.
+  #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+  CancelMouseRecording,
   /// A key event and, where the platform reports it, the PID of the process
   /// that posted it (0 for hardware input on macOS).
   KeyEvent(KeyEvent, Option<i64>),
@@ -501,6 +504,15 @@ impl HotkeyState {
       self.finish_recording(Action::Cancel);
     } else {
       self.stop_deadline = Some(now + STOP_DEBOUNCE);
+    }
+  }
+
+  /// A right click while the mouse trigger is held: drop that dictation. The
+  /// button's release then does nothing, so no middle click is replayed.
+  pub fn cancel_mouse_recording(&mut self) {
+    if self.mouse_recording {
+      self.middle_down_at = None;
+      self.finish_recording(Action::Cancel);
     }
   }
 
@@ -872,6 +884,103 @@ fn swallow_middle(enabled: bool, press: bool, held: &mut bool) -> bool {
   }
 }
 
+/// Set while a right click cancels a middle-button dictation.
+#[cfg(any(windows, target_os = "macos"))]
+static RIGHT_CLICK_CANCELS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_right_click_cancels(enabled: bool) {
+  #[cfg(any(windows, target_os = "macos"))]
+  RIGHT_CLICK_CANCELS.store(enabled, std::sync::atomic::Ordering::Relaxed);
+  #[cfg(not(any(windows, target_os = "macos")))]
+  let _ = enabled;
+}
+
+/// What the mouse hook remembers about the middle trigger.
+#[derive(Debug, Default)]
+struct MiddleHold {
+  /// The middle press was swallowed, so its release is too.
+  swallowed: bool,
+  /// The trigger is physically held and its dictation can still be cancelled.
+  dictating: bool,
+  /// The cancelling right press was swallowed, so its release is too.
+  right_swallowed: bool,
+}
+
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+impl MiddleHold {
+  /// A middle button event; true means swallow it and tell the state thread.
+  fn middle(&mut self, enabled: bool, press: bool) -> bool {
+    let swallow = swallow_middle(enabled, press, &mut self.swallowed);
+    self.dictating = press && swallow;
+    swallow
+  }
+
+  /// Whether this right press cancels the dictation. Only the first one does,
+  /// so a lost middle release cannot take every later right click.
+  fn right_press(&mut self, cancels: bool) -> bool {
+    let cancel = cancels && std::mem::take(&mut self.dictating);
+    self.right_swallowed = cancel;
+    cancel
+  }
+
+  fn right_release(&mut self) -> bool {
+    std::mem::take(&mut self.right_swallowed)
+  }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[derive(Debug, Clone, Copy)]
+enum MouseButton {
+  Left,
+  Middle,
+  Right,
+}
+
+/// Decide who gets a mouse button event, for the Windows hook and the macOS
+/// mouse tap alike; true means swallow it. The two uses of right and middle are
+/// told apart by which went down first: a right click during a held middle
+/// trigger cancels the dictation, and a middle click while the right button is
+/// held is a chord.
+#[cfg(any(windows, target_os = "macos"))]
+fn route_button(
+  hold: &mut MiddleHold,
+  button: MouseButton,
+  press: bool,
+  point: Option<(f64, f64)>,
+  tx: &Sender<HotkeyMsg>,
+) -> bool {
+  use crate::right_click::{self, Side};
+  use std::sync::atomic::Ordering;
+  match (button, press) {
+    (MouseButton::Left, true) => right_click::on_side_press(Side::Left),
+    (MouseButton::Left, false) => right_click::on_side_release(Side::Left),
+    (MouseButton::Middle, _) => {
+      let chorded = if press {
+        right_click::on_side_press(Side::Middle)
+      } else {
+        right_click::on_side_release(Side::Middle)
+      };
+      if chorded {
+        return true;
+      }
+      let swallow = hold.middle(SWALLOW_MIDDLE.load(Ordering::Relaxed), press);
+      if swallow {
+        let _ = tx.send(HotkeyMsg::MiddleButton(press));
+      }
+      swallow
+    }
+    (MouseButton::Right, true) => {
+      if hold.right_press(RIGHT_CLICK_CANCELS.load(Ordering::Relaxed)) {
+        let _ = tx.send(HotkeyMsg::CancelMouseRecording);
+        true
+      } else {
+        right_click::on_press(point)
+      }
+    }
+    (MouseButton::Right, false) => hold.right_release() || right_click::on_release(),
+  }
+}
+
 /// macOS: the replayed events are marked, so the mouse tap lets them pass.
 #[cfg(target_os = "macos")]
 fn replay_middle_click() {
@@ -952,25 +1061,35 @@ fn spawn_os_listener(handle: HotkeyHandle) {
     .spawn(move || {
       // (alt is down, when its last key-down arrived). `grab` wants an `Fn`.
       let alt = std::sync::Mutex::new((false, None::<Instant>));
-      let middle_held = std::sync::Mutex::new(false);
+      let middle_hold = std::sync::Mutex::new(MiddleHold::default());
       if let Err(error) = rdev::grab(move |event| {
         use std::sync::atomic::Ordering;
-        if crate::right_click::swallows(&event.event_type) {
-          return None;
+        if let rdev::EventType::MouseMove { x, y } = event.event_type {
+          crate::right_click::pointer_moved((x, y));
+          return Some(event);
         }
-        if let rdev::EventType::ButtonPress(rdev::Button::Middle) | rdev::EventType::ButtonRelease(rdev::Button::Middle) =
-          event.event_type
-        {
-          if MIDDLE_REPLAY_PENDING
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-            .is_ok()
-          {
+        if let rdev::EventType::ButtonPress(button) | rdev::EventType::ButtonRelease(button) = event.event_type {
+          let press = matches!(event.event_type, rdev::EventType::ButtonPress(_));
+          let button = match button {
+            rdev::Button::Left => MouseButton::Left,
+            rdev::Button::Right => MouseButton::Right,
+            rdev::Button::Middle => MouseButton::Middle,
+            _ => return Some(event),
+          };
+          // Our own replayed clicks: let the system have them.
+          let replay = match button {
+            MouseButton::Left => false,
+            MouseButton::Right => crate::right_click::is_replay(press),
+            MouseButton::Middle => MIDDLE_REPLAY_PENDING
+              .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+              .is_ok(),
+          };
+          if replay {
             return Some(event);
           }
-          let press = matches!(event.event_type, rdev::EventType::ButtonPress(_));
-          let enabled = SWALLOW_MIDDLE.load(Ordering::Relaxed);
-          if swallow_middle(enabled, press, &mut middle_held.lock().unwrap()) {
-            let _ = handle.tx.send(HotkeyMsg::MiddleButton(press));
+          let mut hold = middle_hold.lock().unwrap();
+          let point = crate::right_click::pointer();
+          if route_button(&mut hold, button, press, point, &handle.tx) {
             return None;
           }
           return Some(event);
@@ -1109,16 +1228,21 @@ fn run_macos_event_tap(tx: Sender<HotkeyMsg>) -> Result<(), String> {
 
   // The mouse has its own tap on the same run loop. Without it the keyboard
   // shortcut still works.
-  let middle_held = Mutex::new(false);
-  let on_middle = Box::new(move |press: bool| {
-    let enabled = SWALLOW_MIDDLE.load(std::sync::atomic::Ordering::Relaxed);
-    let swallow = swallow_middle(enabled, press, &mut middle_held.lock().unwrap());
-    if swallow {
-      let _ = mouse_tx.send(HotkeyMsg::MiddleButton(press));
-    }
-    swallow
+  let middle_hold = Mutex::new(MiddleHold::default());
+  let on_button = Box::new(move |event: crate::mac_mouse::MouseEvent, at: (f64, f64)| {
+    use crate::mac_mouse::MouseEvent;
+    let (button, press) = match event {
+      MouseEvent::LeftDown => (MouseButton::Left, true),
+      MouseEvent::LeftUp => (MouseButton::Left, false),
+      MouseEvent::RightDown => (MouseButton::Right, true),
+      MouseEvent::RightUp => (MouseButton::Right, false),
+      MouseEvent::MiddleDown => (MouseButton::Middle, true),
+      MouseEvent::MiddleUp => (MouseButton::Middle, false),
+      MouseEvent::Moved => return false,
+    };
+    route_button(&mut middle_hold.lock().unwrap(), button, press, Some(at), &mouse_tx)
   });
-  if let Err(error) = crate::mac_mouse::add_to_current_run_loop(on_middle) {
+  if let Err(error) = crate::mac_mouse::add_to_current_run_loop(on_button) {
     log::error!("{error}");
   }
 
@@ -1369,6 +1493,7 @@ fn run_state_thread(app: AppHandle, rx: Receiver<HotkeyMsg>, initial_shortcut: S
           replay_middle_click();
         }
       }
+      Ok(HotkeyMsg::CancelMouseRecording) => state.cancel_mouse_recording(),
       Ok(HotkeyMsg::UpdateShortcut(shortcut)) => {
         if let Some(parsed) = Shortcut::parse(&shortcut) {
           #[cfg(windows)]
@@ -2117,6 +2242,57 @@ mod tests {
     assert!(!state.take_middle_replay());
     state.handle_tick(t0 + ms(5100) + STOP_DEBOUNCE);
     assert_eq!(state.drain_actions(), vec![Action::Start, Action::Stop]);
+  }
+
+  #[test]
+  fn a_right_click_cancels_a_middle_button_dictation_and_owes_no_click() {
+    for held_ms in [120, 900] {
+      let mut state = mouse_state();
+      let t0 = Instant::now();
+      state.handle_mouse(true, t0);
+      state.drain_actions();
+      state.cancel_mouse_recording();
+      assert_eq!(state.drain_actions(), vec![Action::Cancel], "held {held_ms} ms");
+      state.handle_mouse(false, t0 + ms(held_ms));
+      state.handle_tick(t0 + ms(held_ms) + STOP_DEBOUNCE);
+      assert_eq!(state.drain_actions(), vec![]);
+      assert!(!state.take_middle_replay(), "a cancelled dictation is not a middle click");
+      // The next press dictates again.
+      state.handle_mouse(true, t0 + ms(3000));
+      assert_eq!(state.drain_actions(), vec![Action::Start]);
+    }
+  }
+
+  #[test]
+  fn the_right_click_cancel_leaves_a_keyboard_recording_alone() {
+    let mut state = mouse_state();
+    state.cancel_mouse_recording();
+    assert_eq!(state.drain_actions(), vec![]);
+  }
+
+  #[test]
+  fn only_the_first_right_click_during_a_held_trigger_cancels() {
+    let mut hold = MiddleHold::default();
+    assert!(!hold.right_press(true), "no trigger held");
+    assert!(hold.middle(true, true));
+    assert!(hold.right_press(true));
+    assert!(hold.right_release());
+    assert!(!hold.right_press(true), "a second right click is an ordinary one");
+    assert!(!hold.right_release());
+    assert!(hold.middle(true, false), "the trigger's release is still swallowed");
+  }
+
+  #[test]
+  fn a_right_click_cancels_only_while_the_trigger_is_down_and_the_switch_is_on() {
+    let mut hold = MiddleHold::default();
+    hold.middle(true, true);
+    hold.middle(true, false);
+    assert!(!hold.right_press(true), "released already");
+    hold.middle(true, true);
+    assert!(!hold.right_press(false), "switched off");
+    hold.middle(true, false);
+    hold.middle(false, true);
+    assert!(!hold.right_press(true), "the trigger is off: an ordinary middle button");
   }
 
   #[test]

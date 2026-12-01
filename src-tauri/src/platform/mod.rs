@@ -69,6 +69,17 @@ pub fn is_store_install() -> bool {
   false
 }
 
+/// Whether the focused element can take text, by the guard insertion uses: false
+/// only on a clear verdict. Always true on Linux, which has no guard.
+pub fn focus_takes_text() -> bool {
+  #[cfg(target_os = "macos")]
+  return macos::focused_element_accepts_text();
+  #[cfg(windows)]
+  return windows::focused_element_accepts_text();
+  #[cfg(not(any(windows, target_os = "macos")))]
+  true
+}
+
 /// Run when the OS reports the app was brought to the front. Stored in a
 /// `static` on the platform side (the macOS callback comes from ObjC and has
 /// nowhere to carry Rust state), hence `Send + Sync + 'static`.

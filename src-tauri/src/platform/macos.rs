@@ -354,7 +354,7 @@ fn classify_focus_query(err: i32, has_element: bool) -> FocusQuery {
 // including apps whose AX tree is opaque and can't be queried at all.
 // Without this, CGEvent insertion silently "succeeds" into the void when no
 // field is focused (CGEventPost cannot report whether the keystrokes landed).
-fn focused_element_accepts_text() -> bool {
+pub(super) fn focused_element_accepts_text() -> bool {
   unsafe {
     let system_wide = AXUIElementCreateSystemWide();
     if system_wide.is_null() {

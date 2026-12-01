@@ -1149,53 +1149,55 @@ function renderGpuDeviceSelect(status, gpuSelected) {
   deviceSelect.value = status.device || devices[0].id;
 }
 
-// The mouse settings: each is saved on its own, like the shortcut picker above them.
+// The mouse shortcuts: each is saved on its own, like the shortcut picker above them.
 // Windows and macOS can keep a mouse button from other programs; Linux cannot yet.
-function mouseFeaturesSupported() {
-  return currentSettings.os === "windows" || currentSettings.os === "macos";
+const MOUSE_KEY_FIELDS = {
+  double: "rightDoubleClickKey",
+  middle: "rightMiddleClickKey",
+  left: "rightLeftClickKey",
+};
+
+function renderMouseShortcuts() {
+  const group = document.getElementById("mouseShortcutsGroup");
+  if (!group) return;
+  group.classList.toggle("hidden", !["windows", "macos"].includes(currentSettings.os));
+  const trigger = document.getElementById("mouseTriggerCheck");
+  if (trigger) trigger.checked = currentSettings.mouseTrigger === "middle";
+  const cancel = document.getElementById("rightCancelCheck");
+  if (cancel) {
+    cancel.checked = currentSettings.rightClickCancelsDictation !== false;
+    // It only means something while the middle button dictates.
+    cancel.disabled = currentSettings.mouseTrigger !== "middle";
+  }
+  for (const select of group.querySelectorAll(".mouse-key-select")) {
+    select.value = currentSettings[MOUSE_KEY_FIELDS[select.dataset.gesture]] || "";
+  }
 }
 
-function renderMouseTrigger() {
-  renderRightDoubleClick();
-  const item = document.getElementById("mouseTriggerItem");
-  const select = document.getElementById("mouseTriggerSelect");
-  if (!item || !select) return;
-  item.classList.toggle("hidden", !mouseFeaturesSupported());
-  select.value = currentSettings.mouseTrigger || "";
-}
-
-async function handleMouseTriggerChange(event) {
+async function saveMouseShortcut(event, field, channel, ...args) {
   // Keep the settings form's autosave out of it.
   event.stopPropagation();
   try {
-    currentSettings.mouseTrigger = await ipc.invoke("set-mouse-trigger", event.target.value);
+    currentSettings[field] = await ipc.invoke(channel, ...args);
     showSaveStatus("ok", translate("settings.saved"));
   } catch (error) {
-    console.error("Failed to change the mouse trigger:", error);
+    console.error(`Failed to change the mouse shortcut ${field}:`, error);
     showSaveStatus("error", translate("settings.saveError"));
   }
-  renderMouseTrigger();
+  renderMouseShortcuts();
 }
 
-function renderRightDoubleClick() {
-  const item = document.getElementById("rightDoubleClickItem");
-  const select = document.getElementById("rightDoubleClickSelect");
-  if (!item || !select) return;
-  item.classList.toggle("hidden", !mouseFeaturesSupported());
-  select.value = currentSettings.rightDoubleClickKey || "";
-}
-
-async function handleRightDoubleClickChange(event) {
-  // Keep the settings form's autosave out of it.
-  event.stopPropagation();
-  try {
-    currentSettings.rightDoubleClickKey = await ipc.invoke("set-right-double-click-key", event.target.value);
-    showSaveStatus("ok", translate("settings.saved"));
-  } catch (error) {
-    console.error("Failed to change the double right-click key:", error);
-    showSaveStatus("error", translate("settings.saveError"));
+function bindMouseShortcuts() {
+  document.getElementById("mouseTriggerCheck")?.addEventListener("change", (event) =>
+    void saveMouseShortcut(event, "mouseTrigger", "set-mouse-trigger", event.target.checked ? "middle" : ""));
+  document.getElementById("rightCancelCheck")?.addEventListener("change", (event) =>
+    void saveMouseShortcut(event, "rightClickCancelsDictation", "set-right-click-cancels-dictation", event.target.checked));
+  for (const select of document.querySelectorAll(".mouse-key-select")) {
+    select.addEventListener("change", (event) => {
+      const { gesture } = event.target.dataset;
+      void saveMouseShortcut(event, MOUSE_KEY_FIELDS[gesture], "set-right-click-key", gesture, event.target.value);
+    });
   }
-  renderRightDoubleClick();
 }
 
 async function handleGpuDeviceChange(event) {
@@ -1901,12 +1903,7 @@ function bindEventHandlers() {
   document
     .getElementById("localGpuDeviceSelect")
     ?.addEventListener("change", (event) => void handleGpuDeviceChange(event));
-  document
-    .getElementById("mouseTriggerSelect")
-    ?.addEventListener("change", (event) => void handleMouseTriggerChange(event));
-  document
-    .getElementById("rightDoubleClickSelect")
-    ?.addEventListener("change", (event) => void handleRightDoubleClickChange(event));
+  bindMouseShortcuts();
   document.getElementById("localModelDeleteBtn")?.addEventListener("click", () => {
     void handleLocalModelDelete();
   });
@@ -2424,7 +2421,7 @@ async function loadSettings() {
     }
 
     renderShortcutPicker();
-    renderMouseTrigger();
+    renderMouseShortcuts();
     setSelectValue(uiLanguageSelect, currentSettings.uiLanguage || "auto", "auto");
     setSelectValue(themeSelect, normalizeThemePref(currentSettings.uiTheme), "elegant");
     setSelectValue(languageSelect, currentSettings.language || "auto", "auto");

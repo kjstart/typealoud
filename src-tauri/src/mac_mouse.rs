@@ -1,5 +1,5 @@
-//! The macOS side of the two mouse features: holding the middle button to
-//! dictate and double right-click Tab. The keyboard tap in `hotkey.rs` only
+//! The macOS side of the mouse shortcuts: holding the middle button to dictate
+//! and the right button gestures. The keyboard tap in `hotkey.rs` only
 //! listens, so the mouse gets a tap of its own that can keep a button event from
 //! other programs. What it takes away and turns out not to need, it posts again,
 //! marked with OWN_EVENT_MARK so that it lets those through.
@@ -10,6 +10,8 @@
 /// Stored in the "source user data" field of every event we post ("TAmouse").
 const OWN_EVENT_MARK: i64 = 0x5441_6D6F_7573_65;
 
+const LEFT_MOUSE_DOWN: u32 = 1;
+const LEFT_MOUSE_UP: u32 = 2;
 const RIGHT_MOUSE_DOWN: u32 = 3;
 const RIGHT_MOUSE_UP: u32 = 4;
 const MOUSE_MOVED: u32 = 5;
@@ -23,6 +25,8 @@ const MIDDLE_BUTTON: i64 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MouseEvent {
+  LeftDown,
+  LeftUp,
   RightDown,
   RightUp,
   MiddleDown,
@@ -36,6 +40,8 @@ fn classify(event_type: u32, button: i64, user_data: i64) -> Option<MouseEvent> 
     return None;
   }
   match event_type {
+    LEFT_MOUSE_DOWN => Some(MouseEvent::LeftDown),
+    LEFT_MOUSE_UP => Some(MouseEvent::LeftUp),
     RIGHT_MOUSE_DOWN => Some(MouseEvent::RightDown),
     RIGHT_MOUSE_UP => Some(MouseEvent::RightUp),
     OTHER_MOUSE_DOWN if button == MIDDLE_BUTTON => Some(MouseEvent::MiddleDown),
@@ -52,8 +58,8 @@ mod tap {
   use std::ptr;
   use std::sync::atomic::{AtomicPtr, Ordering};
 
-  /// Takes a middle button press (true) or release; returns whether to keep it.
-  pub(crate) type OnMiddle = Box<dyn Fn(bool) -> bool + Send>;
+  /// Takes a button event and the pointer position; returns whether to keep it.
+  pub(crate) type OnButton = Box<dyn Fn(MouseEvent, (f64, f64)) -> bool + Send>;
 
   /// The tap's port, to switch it back on after macOS disables it.
   static TAP: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
@@ -70,8 +76,12 @@ mod tap {
   const FIELD_SOURCE_USER_DATA: i32 = 42;
   const BUTTON_RIGHT: u32 = 1;
   const BUTTON_CENTER: u32 = 2;
-  pub(crate) const KEYCODE_TAB: u16 = 48;
+  pub(crate) const KEYCODE_A: u16 = 0;
   pub(crate) const KEYCODE_RETURN: u16 = 36;
+  pub(crate) const KEYCODE_TAB: u16 = 48;
+  pub(crate) const KEYCODE_BACKSPACE: u16 = 51;
+  pub(crate) const FLAG_SHIFT: u64 = 0x0002_0000;
+  pub(crate) const FLAG_COMMAND: u64 = 0x0010_0000;
 
   type EventRef = *mut c_void;
   type TapCallback = unsafe extern "C" fn(*mut c_void, u32, EventRef, *mut c_void) -> EventRef;
@@ -113,10 +123,12 @@ mod tap {
   }
 
   /// Add the mouse tap to this thread's run loop; the caller then runs it. The
-  /// tap stays installed with both features off, so a button release is always
+  /// tap stays installed with every feature off, so a button release is always
   /// kept or passed on the same way as its press.
-  pub(crate) fn add_to_current_run_loop(on_middle: OnMiddle) -> Result<(), String> {
+  pub(crate) fn add_to_current_run_loop(on_button: OnButton) -> Result<(), String> {
     let mask = [
+      LEFT_MOUSE_DOWN,
+      LEFT_MOUSE_UP,
       RIGHT_MOUSE_DOWN,
       RIGHT_MOUSE_UP,
       MOUSE_MOVED,
@@ -129,7 +141,7 @@ mod tap {
     .iter()
     .fold(0_u64, |mask, event_type| mask | (1_u64 << event_type));
 
-    let context = Box::into_raw(Box::new(on_middle));
+    let context = Box::into_raw(Box::new(on_button));
     let tap = unsafe {
       CGEventTapCreate(SESSION_EVENT_TAP, HEAD_INSERT, OPTION_DEFAULT, mask, callback, context.cast())
     };
@@ -168,21 +180,18 @@ mod tap {
       return event;
     }
 
-    let on_middle = &*(user_info as *const OnMiddle);
+    let on_button = &*(user_info as *const OnButton);
     let button = CGEventGetIntegerValueField(event, FIELD_BUTTON_NUMBER);
     let user_data = CGEventGetIntegerValueField(event, FIELD_SOURCE_USER_DATA);
     let keep = match classify(event_type, button, user_data) {
-      Some(MouseEvent::RightDown) => {
-        let at = CGEventGetLocation(event);
-        crate::right_click::on_press(Some((at.x, at.y)))
-      }
-      Some(MouseEvent::RightUp) => crate::right_click::on_release(),
-      Some(MouseEvent::MiddleDown) => on_middle(true),
-      Some(MouseEvent::MiddleUp) => on_middle(false),
       Some(MouseEvent::Moved) => {
         let at = CGEventGetLocation(event);
         crate::right_click::on_move((at.x, at.y));
         false
+      }
+      Some(kind) => {
+        let at = CGEventGetLocation(event);
+        on_button(kind, (at.x, at.y))
       }
       None => false,
     };
@@ -231,12 +240,12 @@ mod tap {
     post_button(OTHER_MOUSE_DOWN, BUTTON_CENTER) && post_button(OTHER_MOUSE_UP, BUTTON_CENTER)
   }
 
-  /// A plain key press, whatever modifiers are held.
-  pub(crate) fn post_key(keycode: u16) -> bool {
+  /// A key press with exactly these modifier flags, whatever is held.
+  pub(crate) fn post_key(keycode: u16, flags: u64) -> bool {
     [true, false].into_iter().all(|down| unsafe {
       let event = CGEventCreateKeyboardEvent(ptr::null(), keycode, down);
       if !event.is_null() {
-        CGEventSetFlags(event, 0);
+        CGEventSetFlags(event, flags);
       }
       post(event)
     })
@@ -245,7 +254,8 @@ mod tap {
 
 #[cfg(target_os = "macos")]
 pub(crate) use tap::{
-  add_to_current_run_loop, post_key, post_middle_click, post_right_button, KEYCODE_RETURN, KEYCODE_TAB,
+  add_to_current_run_loop, post_key, post_middle_click, post_right_button, FLAG_COMMAND, FLAG_SHIFT, KEYCODE_A,
+  KEYCODE_BACKSPACE, KEYCODE_RETURN, KEYCODE_TAB,
 };
 
 #[cfg(test)]
@@ -254,6 +264,8 @@ mod tests {
 
   #[test]
   fn right_and_middle_buttons_are_told_apart_from_side_buttons() {
+    assert_eq!(classify(1, 0, 0), Some(MouseEvent::LeftDown));
+    assert_eq!(classify(2, 0, 0), Some(MouseEvent::LeftUp));
     assert_eq!(classify(3, 1, 0), Some(MouseEvent::RightDown));
     assert_eq!(classify(4, 1, 0), Some(MouseEvent::RightUp));
     assert_eq!(classify(25, 2, 0), Some(MouseEvent::MiddleDown));
@@ -273,7 +285,7 @@ mod tests {
 
   #[test]
   fn our_own_replayed_events_are_left_alone() {
-    for (event_type, button) in [(3, 1), (4, 1), (25, 2), (26, 2), (5, 0)] {
+    for (event_type, button) in [(1, 0), (2, 0), (3, 1), (4, 1), (25, 2), (26, 2), (5, 0)] {
       assert_eq!(classify(event_type, button, OWN_EVENT_MARK), None);
     }
   }
@@ -284,8 +296,8 @@ mod tests {
   }
 
   #[test]
-  fn left_clicks_and_keys_are_not_ours() {
-    for event_type in [1, 2, 10, 12, 22] {
+  fn keys_and_scrolling_are_not_ours() {
+    for event_type in [10, 12, 22] {
       assert_eq!(classify(event_type, 0, 0), None);
     }
   }

@@ -93,6 +93,16 @@
   min-width: 0;
 }
 
+#settings-page .setting-group-heading h3.setting-title {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+#settings-page .switch input:disabled + .slider {
+  opacity: 0.4;
+  cursor: default;
+}
+
 #settings-page .setting-title {
   margin-bottom: 4px;
   color: var(--app-text);

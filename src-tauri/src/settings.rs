@@ -20,6 +20,10 @@ fn config_lock() -> MutexGuard<'static, ()> {
   CONFIG_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+fn default_true() -> bool {
+  true
+}
+
 fn default_language() -> String {
   "auto".into()
 }
@@ -172,11 +176,22 @@ pub struct AppConfig {
   /// the settings form.
   #[serde(default)]
   pub mouse_trigger: String,
-  /// The key a double right-click types at the caret: "" (off), "tab" or
-  /// "enter". Windows and macOS. Set by `set_right_double_click_key`, never by
-  /// the settings form.
+  /// What a double right-click types: "" (off, the default), "tab", "enter",
+  /// "shift_enter" or "clear". Windows and macOS. Set, like the two chords
+  /// below, by `set_right_click_key`, never by `save_settings`.
   #[serde(default)]
   pub right_double_click_key: String,
+  /// The same for a left click while the right button is held.
+  #[serde(default)]
+  pub right_left_click_key: String,
+  /// The same for a middle click while the right button is held.
+  #[serde(default)]
+  pub right_middle_click_key: String,
+  /// Whether a right click during a middle-button dictation cancels it (on by
+  /// default; it only ever applies while the mouse trigger is held). Set by
+  /// `set_right_click_cancels_dictation`.
+  #[serde(default = "default_true")]
+  pub right_click_cancels_dictation: bool,
   /// The on/off switch of 1.36.0 and 1.37.0, which only typed Tab. Read once by
   /// `migrate_right_double_click`, never written back.
   #[serde(default, rename = "rightDoubleClickTab", skip_serializing)]
@@ -228,6 +243,9 @@ impl Default for AppConfig {
       shortcut_prompt_seen: false,
       mouse_trigger: String::new(),
       right_double_click_key: String::new(),
+      right_left_click_key: String::new(),
+      right_middle_click_key: String::new(),
+      right_click_cancels_dictation: true,
       legacy_right_double_click_tab: false,
       qwen_model: String::new(),
       usage_stats: default_usage_stats(),
@@ -310,6 +328,9 @@ pub struct SettingsPayload {
   /// "" (off) or "middle"; see `AppConfig::mouse_trigger`.
   pub mouse_trigger: String,
   pub right_double_click_key: String,
+  pub right_left_click_key: String,
+  pub right_middle_click_key: String,
+  pub right_click_cancels_dictation: bool,
   /// Whether local engines are offered on this build. This remains independent
   /// of model download state and the hardware recommendation in local_tier.
   pub local_capable: bool,
@@ -371,7 +392,10 @@ impl SettingsPayload {
       files_page_enabled: crate::file_transcription::PAGE_ENABLED,
       shortcut_prompt_due: shortcut_prompt_due(config),
       mouse_trigger: normalize_mouse_trigger(&config.mouse_trigger).into(),
-      right_double_click_key: normalize_right_double_click_key(&config.right_double_click_key).into(),
+      right_double_click_key: normalize_right_click_key(&config.right_double_click_key).into(),
+      right_left_click_key: normalize_right_click_key(&config.right_left_click_key).into(),
+      right_middle_click_key: normalize_right_click_key(&config.right_middle_click_key).into(),
+      right_click_cancels_dictation: config.right_click_cancels_dictation,
       local_capable: crate::platform::supports_local_first(),
       local_tier: crate::hardware::local_tier(),
       qwen_model: preferred_qwen_model(config).into(),
@@ -541,7 +565,7 @@ fn migrate_removed_providers(config: &mut AppConfig) {
 
 fn migrate_right_double_click(config: &mut AppConfig) {
   if std::mem::take(&mut config.legacy_right_double_click_tab) && config.right_double_click_key.is_empty() {
-    config.right_double_click_key = RIGHT_DOUBLE_CLICK_TAB.into();
+    config.right_double_click_key = RIGHT_CLICK_TAB.into();
   }
 }
 
@@ -619,14 +643,18 @@ pub fn normalize_mouse_trigger(value: &str) -> &'static str {
   }
 }
 
-pub const RIGHT_DOUBLE_CLICK_TAB: &str = "tab";
-pub const RIGHT_DOUBLE_CLICK_ENTER: &str = "enter";
+pub const RIGHT_CLICK_TAB: &str = "tab";
+pub const RIGHT_CLICK_ENTER: &str = "enter";
+pub const RIGHT_CLICK_SHIFT_ENTER: &str = "shift_enter";
+pub const RIGHT_CLICK_CLEAR: &str = "clear";
 
-/// Anything this build does not know means off.
-pub fn normalize_right_double_click_key(value: &str) -> &'static str {
+/// Only a known key turns a right-button gesture on; anything else is off.
+pub fn normalize_right_click_key(value: &str) -> &'static str {
   match value {
-    RIGHT_DOUBLE_CLICK_TAB => RIGHT_DOUBLE_CLICK_TAB,
-    RIGHT_DOUBLE_CLICK_ENTER => RIGHT_DOUBLE_CLICK_ENTER,
+    RIGHT_CLICK_TAB => RIGHT_CLICK_TAB,
+    RIGHT_CLICK_ENTER => RIGHT_CLICK_ENTER,
+    RIGHT_CLICK_SHIFT_ENTER => RIGHT_CLICK_SHIFT_ENTER,
+    RIGHT_CLICK_CLEAR => RIGHT_CLICK_CLEAR,
     _ => "",
   }
 }
@@ -888,10 +916,24 @@ mod tests {
   #[test]
   fn double_right_click_is_off_unless_it_names_a_known_key() {
     assert_eq!(AppConfig::default().right_double_click_key, "");
-    assert_eq!(normalize_right_double_click_key("tab"), "tab");
-    assert_eq!(normalize_right_double_click_key("enter"), "enter");
-    assert_eq!(normalize_right_double_click_key(""), "");
-    assert_eq!(normalize_right_double_click_key("space"), "");
+    assert_eq!(normalize_right_click_key("tab"), "tab");
+    assert_eq!(normalize_right_click_key("enter"), "enter");
+    assert_eq!(normalize_right_click_key("shift_enter"), "shift_enter");
+    assert_eq!(normalize_right_click_key("clear"), "clear");
+    assert_eq!(normalize_right_click_key(""), "");
+    assert_eq!(normalize_right_click_key("space"), "");
+  }
+
+  #[test]
+  fn the_chords_start_off_and_right_click_cancel_starts_on() {
+    let saved: AppConfig = serde_json::from_str(r#"{"rightDoubleClickKey":"tab"}"#).unwrap();
+    for config in [AppConfig::default(), saved] {
+      assert_eq!(config.right_left_click_key, "");
+      assert_eq!(config.right_middle_click_key, "");
+      assert!(config.right_click_cancels_dictation);
+    }
+    let off: AppConfig = serde_json::from_str(r#"{"rightClickCancelsDictation":false}"#).unwrap();
+    assert!(!off.right_click_cancels_dictation);
   }
 
   #[test]

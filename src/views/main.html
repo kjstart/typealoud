@@ -447,36 +447,87 @@
               <!-- Filled by shortcut-picker.js: the choices plus a live tester. -->
               <div id="shortcutPicker"></div>
             </div>
+          </div>
 
-            <!-- Windows and macOS: both can keep the button from other programs. -->
-            <div class="setting-item hidden" id="mouseTriggerItem">
+          <!-- Mouse shortcuts, Windows and macOS: both can keep a button from other programs. -->
+          <div class="setting-group hidden" id="mouseShortcutsGroup">
+            <div class="setting-item setting-item-stacked setting-group-heading">
               <div class="setting-info">
-                <div class="setting-title" data-i18n="settings.mouseTrigger.title">Mouse trigger</div>
-                <div class="setting-description" data-i18n="settings.mouseTrigger.description">
-                  Hold the button to talk; release to finish. A click shorter than half a second still works as a normal middle click, but middle-button dragging stops working. Holding the button does not move the cursor, so click into the text box first.
-                </div>
+                <h3 class="setting-title" data-i18n="settings.mouseShortcuts.title">Mouse shortcuts</h3>
+                <div class="setting-description" data-i18n="settings.mouseShortcuts.description">Dictate and press common keys without the keyboard.</div>
+              </div>
+            </div>
+
+            <div class="setting-item" id="mouseTriggerItem">
+              <div class="setting-info">
+                <div class="setting-title" id="mouseTriggerTitle" data-i18n="settings.mouseShortcuts.hold.title">Hold the middle button to talk</div>
+                <div class="setting-description" id="mouseTriggerDescription" data-i18n="settings.mouseShortcuts.hold.description">Release to finish.</div>
               </div>
               <div class="setting-control">
-                <select class="input model-select" id="mouseTriggerSelect" title="Choose a mouse button" data-i18n="settings.mouseTrigger.selectTitle" data-i18n-attr="title">
-                  <option value="" data-i18n="settings.mouseTrigger.off">Off</option>
-                  <option value="middle" data-i18n="settings.mouseTrigger.middle">Middle button</option>
+                <label class="switch">
+                  <input type="checkbox" id="mouseTriggerCheck" aria-labelledby="mouseTriggerTitle" aria-describedby="mouseTriggerDescription">
+                  <span class="slider"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="setting-item" id="rightCancelItem">
+              <div class="setting-info">
+                <div class="setting-title" id="rightCancelTitle" data-i18n="settings.mouseShortcuts.cancel.title">Right-click to cancel</div>
+                <div class="setting-description" id="rightCancelDescription" data-i18n="settings.mouseShortcuts.cancel.description">Discard the recording.</div>
+              </div>
+              <div class="setting-control">
+                <label class="switch">
+                  <input type="checkbox" id="rightCancelCheck" aria-labelledby="rightCancelTitle" aria-describedby="rightCancelDescription">
+                  <span class="slider"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="setting-item" id="rightDoubleClickItem">
+              <div class="setting-info">
+                <div class="setting-title" id="rightDoubleClickTitle" data-i18n="settings.mouseShortcuts.double.title">Double right-click</div>
+                <div class="setting-description" id="rightDoubleClickDescription" data-i18n="settings.mouseShortcuts.double.description">Type the chosen key.</div>
+              </div>
+              <div class="setting-control">
+                <select class="input model-select mouse-key-select" id="rightDoubleClickSelect" data-gesture="double" aria-labelledby="rightDoubleClickTitle" aria-describedby="rightDoubleClickDescription">
+                  <option value="" data-i18n="settings.mouseShortcuts.keys.off">Disabled</option>
+                  <option value="tab" data-i18n="settings.mouseShortcuts.keys.tab">Tab</option>
+                  <option value="enter" data-i18n="settings.mouseShortcuts.keys.enter">Enter</option>
+                  <option value="shift_enter" data-i18n="settings.mouseShortcuts.keys.shiftEnter">Shift+Enter</option>
+                  <option value="clear" data-i18n="settings.mouseShortcuts.keys.clear">Clear the text box</option>
                 </select>
               </div>
             </div>
 
-            <!-- Windows and macOS, like the mouse trigger. -->
-            <div class="setting-item hidden" id="rightDoubleClickItem">
+            <div class="setting-item" id="rightMiddleClickItem">
               <div class="setting-info">
-                <div class="setting-title" id="rightDoubleClickTitle" data-i18n="settings.rightDoubleClick.title">Double right-click</div>
-                <div class="setting-description" id="rightDoubleClickDescription" data-i18n="settings.rightDoubleClick.description">
-                  Right-click twice quickly to type the chosen key at the text cursor, without opening a menu. While this is on, right-click menus open about 0.3 seconds later.
-                </div>
+                <div class="setting-title" id="rightMiddleClickTitle" data-i18n="settings.mouseShortcuts.middleChord.title">Hold right, click middle</div>
+                <div class="setting-description" id="rightMiddleClickDescription" data-i18n="settings.mouseShortcuts.middleChord.description">Click again to repeat.</div>
               </div>
               <div class="setting-control">
-                <select class="input model-select" id="rightDoubleClickSelect" aria-labelledby="rightDoubleClickTitle" aria-describedby="rightDoubleClickDescription">
-                  <option value="" data-i18n="settings.rightDoubleClick.off">Off</option>
-                  <option value="tab" data-i18n="settings.rightDoubleClick.tab">Tab key</option>
-                  <option value="enter" data-i18n="settings.rightDoubleClick.enter">Enter key</option>
+                <select class="input model-select mouse-key-select" id="rightMiddleClickSelect" data-gesture="middle" aria-labelledby="rightMiddleClickTitle" aria-describedby="rightMiddleClickDescription">
+                  <option value="" data-i18n="settings.mouseShortcuts.keys.off">Disabled</option>
+                  <option value="tab" data-i18n="settings.mouseShortcuts.keys.tab">Tab</option>
+                  <option value="enter" data-i18n="settings.mouseShortcuts.keys.enter">Enter</option>
+                  <option value="shift_enter" data-i18n="settings.mouseShortcuts.keys.shiftEnter">Shift+Enter</option>
+                  <option value="clear" data-i18n="settings.mouseShortcuts.keys.clear">Clear the text box</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="setting-item" id="rightLeftClickItem">
+              <div class="setting-info">
+                <div class="setting-title" id="rightLeftClickTitle" data-i18n="settings.mouseShortcuts.leftChord.title">Hold right, click left</div>
+                <div class="setting-description" id="rightLeftClickDescription" data-i18n="settings.mouseShortcuts.leftChord.description">Click again to repeat.</div>
+              </div>
+              <div class="setting-control">
+                <select class="input model-select mouse-key-select" id="rightLeftClickSelect" data-gesture="left" aria-labelledby="rightLeftClickTitle" aria-describedby="rightLeftClickDescription">
+                  <option value="" data-i18n="settings.mouseShortcuts.keys.off">Disabled</option>
+                  <option value="tab" data-i18n="settings.mouseShortcuts.keys.tab">Tab</option>
+                  <option value="enter" data-i18n="settings.mouseShortcuts.keys.enter">Enter</option>
+                  <option value="shift_enter" data-i18n="settings.mouseShortcuts.keys.shiftEnter">Shift+Enter</option>
+                  <option value="clear" data-i18n="settings.mouseShortcuts.keys.clear">Clear the text box</option>
                 </select>
               </div>
             </div>
