@@ -449,6 +449,19 @@
             </div>
           </div>
 
+          <!-- Microphone priority list: tick, drag to reorder, remove a missing one. Filled by settings.js. -->
+          <div class="setting-group" id="microphoneGroup">
+            <div class="setting-item setting-item-stacked setting-group-heading">
+              <div class="setting-info">
+                <h3 class="setting-title" data-i18n="settings.microphones.title">Microphones</h3>
+                <div class="setting-description" data-i18n="settings.microphones.description">
+                  Tick the microphones you want. The one nearest the top that is connected is used; with none ticked, the system default is used.
+                </div>
+              </div>
+            </div>
+            <div class="mic-list" id="micList"></div>
+          </div>
+
           <!-- Mouse shortcuts, Windows and macOS: both can keep a button from other programs. -->
           <div class="setting-group hidden" id="mouseShortcutsGroup">
             <div class="setting-item setting-item-stacked setting-group-heading">

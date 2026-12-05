@@ -2740,9 +2740,22 @@ class VoiceInputPrompt {
       // so the OS microphone indicator and Bluetooth call mode last only while
       // the hotkey is held. macOS normally records natively (above) and reaches
       // this path only when native capture could not start.
-      const stream = this.osName === "windows"
-        ? await window.TypeAloudMicrophone.open(ipc, this.osName, AUDIO_CONSTRAINTS)
-        : await navigator.mediaDevices.getUserMedia(AUDIO_CONSTRAINTS);
+      // The Settings priority list picks the device: the topmost ticked one
+      // that is connected now. If that device fails to open, record from the
+      // system default rather than lose the dictation.
+      const constraints = (await window.TypeAloudMicrophone?.preferredConstraints?.(ipc, AUDIO_CONSTRAINTS)) ||
+        AUDIO_CONSTRAINTS;
+      const openStream = (wanted) => this.osName === "windows"
+        ? window.TypeAloudMicrophone.open(ipc, this.osName, wanted)
+        : navigator.mediaDevices.getUserMedia(wanted);
+      let stream;
+      try {
+        stream = await openStream(constraints);
+      } catch (error) {
+        if (constraints === AUDIO_CONSTRAINTS) throw error;
+        console.warn("Preferred microphone failed to open; using the default:", error);
+        stream = await openStream(AUDIO_CONSTRAINTS);
+      }
       const microphoneReadyAt = performance.now();
 
       if (this.stopRequested) {

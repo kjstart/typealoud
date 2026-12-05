@@ -1200,6 +1200,174 @@ function bindMouseShortcuts() {
   }
 }
 
+// Microphone priority list. The saved list keeps every microphone ever seen, in
+// the user's order; one that is not connected is greyed out but keeps its place.
+// Only the remove button (shown for a missing microphone) deletes an entry.
+let micList = [];
+let micConnected = new Set();
+let micRefreshVersion = 0;
+
+async function saveMicrophoneList(next) {
+  try {
+    micList = await ipc.invoke("save-microphones", next);
+    showSaveStatus("ok", translate("settings.saved"));
+  } catch (error) {
+    console.error("Failed to save the microphone list:", error);
+    showSaveStatus("error", translate("settings.saveError"));
+  }
+  renderMicrophones();
+}
+
+function renderMicrophones() {
+  const root = document.getElementById("micList");
+  if (!root) return;
+  root.textContent = "";
+  if (!micList.length) {
+    const empty = document.createElement("div");
+    empty.className = "mic-empty";
+    empty.textContent = translate("settings.microphones.empty");
+    root.append(empty);
+    return;
+  }
+  for (const entry of micList) {
+    const missing = !micConnected.has(entry.name);
+    const row = document.createElement("div");
+    row.className = "mic-row" + (missing ? " mic-missing" : "");
+    row.dataset.name = entry.name;
+
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = entry.enabled !== false;
+    check.setAttribute("aria-label", entry.name);
+
+    const name = document.createElement("span");
+    name.className = "mic-name";
+    name.textContent = entry.name;
+    name.title = entry.name;
+
+    row.append(check, name);
+    if (missing) {
+      const tag = document.createElement("span");
+      tag.className = "mic-tag";
+      tag.textContent = translate("settings.microphones.notConnected");
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "mic-remove";
+      remove.textContent = "−";
+      remove.title = translate("settings.microphones.remove");
+      remove.setAttribute("aria-label", translate("settings.microphones.remove"));
+      row.append(tag, remove);
+    }
+    const handle = document.createElement("span");
+    handle.className = "mic-handle";
+    handle.tabIndex = 0;
+    handle.setAttribute("role", "button");
+    handle.title = translate("settings.microphones.drag");
+    handle.setAttribute("aria-label", translate("settings.microphones.drag"));
+    handle.textContent = "☰";
+    row.append(handle);
+    root.append(row);
+  }
+}
+
+function micNamesInDom() {
+  return [...document.querySelectorAll("#micList .mic-row")].map((row) => row.dataset.name);
+}
+
+function commitMicOrder() {
+  const byName = new Map(micList.map((entry) => [entry.name, entry]));
+  const next = micNamesInDom().map((name) => byName.get(name)).filter(Boolean);
+  if (next.length === micList.length && next.every((entry, i) => entry === micList[i])) return;
+  void saveMicrophoneList(next);
+}
+
+function bindMicrophones() {
+  const root = document.getElementById("micList");
+  if (!root) return;
+  // Saved on its own: keep the settings form's autosave out of it.
+  root.addEventListener("change", (event) => {
+    event.stopPropagation();
+    const row = event.target.closest?.(".mic-row");
+    if (!row || event.target.type !== "checkbox") return;
+    void saveMicrophoneList(micList.map((entry) =>
+      entry.name === row.dataset.name ? { ...entry, enabled: event.target.checked } : entry));
+  });
+  root.addEventListener("input", (event) => event.stopPropagation());
+  root.addEventListener("click", (event) => {
+    const button = event.target.closest?.(".mic-remove");
+    if (!button) return;
+    const name = button.closest(".mic-row")?.dataset.name;
+    void saveMicrophoneList(micList.filter((entry) => entry.name !== name));
+  });
+  // Drag by the handle on the right. Pointer events, not HTML5 drag and drop,
+  // which the webview's own file-drop handling can swallow.
+  root.addEventListener("pointerdown", (event) => {
+    const handle = event.target.closest?.(".mic-handle");
+    const row = handle?.closest(".mic-row");
+    if (!row || event.button > 0) return;
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    row.classList.add("mic-dragging");
+    const move = (moveEvent) => {
+      for (const other of root.querySelectorAll(".mic-row")) {
+        if (other === row) continue;
+        const box = other.getBoundingClientRect();
+        if (moveEvent.clientY < box.top || moveEvent.clientY > box.bottom) continue;
+        const before = moveEvent.clientY < box.top + box.height / 2;
+        root.insertBefore(row, before ? other : other.nextSibling);
+        break;
+      }
+    };
+    const done = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", done);
+      handle.removeEventListener("pointercancel", done);
+      row.classList.remove("mic-dragging");
+      commitMicOrder();
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", done);
+    handle.addEventListener("pointercancel", done);
+  });
+  // Keyboard: arrows on the focused handle move the row.
+  root.addEventListener("keydown", (event) => {
+    const handle = event.target.closest?.(".mic-handle");
+    const row = handle?.closest(".mic-row");
+    if (!row || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const sibling = event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
+    if (!sibling) return;
+    root.insertBefore(row, event.key === "ArrowUp" ? sibling : sibling.nextSibling);
+    handle.focus();
+    commitMicOrder();
+  });
+  navigator.mediaDevices?.addEventListener?.("devicechange", () => void refreshMicrophones());
+}
+
+// Record what is connected now (new ones join the bottom, unticked), then draw.
+async function refreshMicrophones() {
+  if (!ipc || !document.getElementById("micList")) return;
+  const version = ++micRefreshVersion;
+  let names = [];
+  try {
+    names = (await ipc.invoke("list-input-devices")) || [];
+    if (!names.length) names = await window.TypeAloudMicrophone.webInputNames();
+  } catch (error) {
+    console.warn("Could not list the microphones:", error);
+  }
+  try {
+    let list = (await ipc.invoke("get-microphones")) || [];
+    const merged = window.TypeAloudMicrophone.mergeDetected(list, names);
+    if (merged.changed) list = await ipc.invoke("save-microphones", merged.list);
+    if (version !== micRefreshVersion) return;
+    micList = list;
+    micConnected = new Set(names);
+    renderMicrophones();
+  } catch (error) {
+    console.error("Failed to load the microphone list:", error);
+  }
+}
+
 async function handleGpuDeviceChange(event) {
   // Saved on its own: keep the settings form's autosave out of it.
   event.stopPropagation();
@@ -1904,6 +2072,7 @@ function bindEventHandlers() {
     .getElementById("localGpuDeviceSelect")
     ?.addEventListener("change", (event) => void handleGpuDeviceChange(event));
   bindMouseShortcuts();
+  bindMicrophones();
   document.getElementById("localModelDeleteBtn")?.addEventListener("click", () => {
     void handleLocalModelDelete();
   });
@@ -2422,6 +2591,7 @@ async function loadSettings() {
 
     renderShortcutPicker();
     renderMouseShortcuts();
+    void refreshMicrophones();
     setSelectValue(uiLanguageSelect, currentSettings.uiLanguage || "auto", "auto");
     setSelectValue(themeSelect, normalizeThemePref(currentSettings.uiTheme), "elegant");
     setSelectValue(languageSelect, currentSettings.language || "auto", "auto");

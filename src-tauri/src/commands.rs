@@ -597,6 +597,43 @@ pub fn save_polish_settings(
   Ok(polish)
 }
 
+/// The remembered microphones, in priority order. The recording window reads
+/// this at every recording start; names only, no secrets.
+#[tauri::command]
+pub fn get_microphones() -> Result<Vec<settings::MicrophoneEntry>, String> {
+  Ok(settings::read_config().map_err(stringify_error)?.microphones)
+}
+
+/// Saves the whole list as the Settings page edited it. Entries are never
+/// dropped here for being disconnected: only the page's remove button does that.
+#[tauri::command]
+pub fn save_microphones(
+  window: tauri::WebviewWindow,
+  microphones: Vec<settings::MicrophoneEntry>,
+) -> Result<Vec<settings::MicrophoneEntry>, String> {
+  if window.label() != "main" {
+    return Err("save_microphones is only available to the main Settings page".into());
+  }
+  let microphones = settings::normalize_microphones(microphones);
+  log::info!("command:save_microphones count={}", microphones.len());
+  settings::mutate_config(|config| {
+    config.microphones = microphones.clone();
+    Ok(())
+  })
+  .map_err(stringify_error)?;
+  Ok(microphones)
+}
+
+/// Names of the input devices connected now, as the native capture sees them
+/// (macOS). Empty elsewhere: Windows and Linux record through the webview, and
+/// the page lists its devices with `enumerateDevices`.
+#[tauri::command]
+pub async fn list_input_devices() -> Result<Vec<String>, String> {
+  tokio::task::spawn_blocking(crate::native_capture::input_device_names)
+    .await
+    .map_err(stringify_error)
+}
+
 // The Settings page's "Try it": one real call with the form's unsaved values.
 // Unlike dictation it reports the failure instead of falling back.
 #[tauri::command]
@@ -642,6 +679,8 @@ pub fn save_settings(
     config.debug_save_audio = existing.debug_save_audio;
     // Saved on its own by save_polish_settings.
     config.polish = existing.polish.clone();
+    // Saved on its own by save_microphones.
+    config.microphones = existing.microphones.clone();
     // Saved on its own by set_gpu_device.
     config.local_gpu_device = existing.local_gpu_device.clone();
     // Set by set_record_shortcut and dismiss_shortcut_prompt; not a form field.

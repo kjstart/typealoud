@@ -396,6 +396,14 @@
           title: "Microphone Permission",
           description: "TypeAloud needs the microphone to record.",
         },
+        microphones: {
+          title: "Microphones",
+          description: "Tick the microphones you want. The one nearest the top that is connected is used; with none ticked, the system default is used.",
+          empty: "No microphone detected yet.",
+          notConnected: "Not connected",
+          remove: "Remove from the list",
+          drag: "Drag to change priority",
+        },
         permission: {
           checking: "Checking...",
           granted: "✅ Granted",
@@ -1152,6 +1160,14 @@
         microphone: {
           title: "麦克风权限",
           description: "TypeAloud 需要麦克风来录音。",
+        },
+        microphones: {
+          title: "麦克风",
+          description: "勾选要使用的麦克风。已连接的麦克风里，排在最上面的会被使用；一个都不勾选时使用系统默认麦克风。",
+          empty: "还没有检测到麦克风。",
+          notConnected: "未连接",
+          remove: "从列表中删除",
+          drag: "拖动调整优先级",
         },
         permission: {
           checking: "检查中...",

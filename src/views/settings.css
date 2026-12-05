@@ -969,3 +969,87 @@
   font-family: inherit;
   line-height: 1.4;
 }
+
+/* Microphone priority list */
+#settings-page .mic-list {
+  padding: 0 8px 8px;
+}
+
+#settings-page .mic-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  user-select: none;
+}
+
+#settings-page .mic-row + .mic-row {
+  border-top: 1px solid var(--panel-border);
+}
+
+#settings-page .mic-row.mic-dragging {
+  background: color-mix(in srgb, var(--app-text) 8%, transparent);
+}
+
+#settings-page .mic-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--app-text);
+  font-size: 14px;
+}
+
+#settings-page .mic-missing .mic-name,
+#settings-page .mic-missing input[type="checkbox"] {
+  opacity: 0.45;
+}
+
+#settings-page .mic-tag {
+  flex: none;
+  color: var(--app-text);
+  opacity: 0.55;
+  font-size: 12px;
+}
+
+#settings-page .mic-remove {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-text);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#settings-page .mic-handle {
+  flex: none;
+  padding: 2px 6px;
+  color: var(--app-text);
+  opacity: 0.55;
+  font-size: 16px;
+  cursor: grab;
+  touch-action: none;
+}
+
+#settings-page .mic-handle:hover,
+#settings-page .mic-handle:focus-visible {
+  opacity: 1;
+}
+
+#settings-page .mic-dragging .mic-handle {
+  cursor: grabbing;
+}
+
+#settings-page .mic-empty {
+  padding: 10px 12px;
+  color: var(--app-text);
+  opacity: 0.6;
+  font-size: 13px;
+}

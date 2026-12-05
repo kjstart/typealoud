@@ -213,6 +213,12 @@ pub struct AppConfig {
   /// never by the main settings form, so `save_settings` carries it over.
   #[serde(default)]
   pub polish: crate::polish::PolishConfig,
+  /// Microphones the user has seen, in priority order, each ticked or not. A
+  /// microphone that is not connected stays here (greyed out in Settings) and
+  /// keeps its place; only the user's remove button deletes one. Saved by
+  /// `save_microphones`, never by the main settings form.
+  #[serde(default)]
+  pub microphones: Vec<MicrophoneEntry>,
 }
 
 impl Default for AppConfig {
@@ -251,6 +257,7 @@ impl Default for AppConfig {
       usage_stats: default_usage_stats(),
       debug_save_audio: false,
       polish: crate::polish::PolishConfig::default(),
+      microphones: Vec::new(),
     }
   }
 }
@@ -643,6 +650,46 @@ pub fn normalize_mouse_trigger(value: &str) -> &'static str {
   }
 }
 
+/// One remembered microphone: its name as the system reports it, and whether
+/// the user ticked it. The list's order is the priority order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MicrophoneEntry {
+  pub name: String,
+  #[serde(default = "default_true")]
+  pub enabled: bool,
+}
+
+const MAX_MICROPHONES: usize = 64;
+
+/// Trim names, drop empty ones and later duplicates, keep the order. Nothing
+/// here ever drops a microphone because it is not connected: only the user
+/// removes entries.
+pub fn normalize_microphones(entries: Vec<MicrophoneEntry>) -> Vec<MicrophoneEntry> {
+  let mut seen = std::collections::HashSet::new();
+  entries
+    .into_iter()
+    .filter_map(|entry| {
+      let name = entry.name.trim().to_string();
+      if name.is_empty() || !seen.insert(name.clone()) {
+        return None;
+      }
+      Some(MicrophoneEntry { name, enabled: entry.enabled })
+    })
+    .take(MAX_MICROPHONES)
+    .collect()
+}
+
+/// The topmost ticked microphone that is connected now, or `None` to use the
+/// system default.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn pick_microphone<'a>(entries: &'a [MicrophoneEntry], available: &[String]) -> Option<&'a str> {
+  entries
+    .iter()
+    .filter(|entry| entry.enabled)
+    .find(|entry| available.iter().any(|name| name == &entry.name))
+    .map(|entry| entry.name.as_str())
+}
+
 pub const RIGHT_CLICK_TAB: &str = "tab";
 pub const RIGHT_CLICK_ENTER: &str = "enter";
 pub const RIGHT_CLICK_SHIFT_ENTER: &str = "shift_enter";
@@ -686,6 +733,37 @@ pub fn update_auto_launch(enabled: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  fn mic(name: &str, enabled: bool) -> MicrophoneEntry {
+    MicrophoneEntry { name: name.into(), enabled }
+  }
+
+  #[test]
+  fn microphone_pick_uses_topmost_ticked_connected_entry() {
+    let list = vec![mic("Bluetooth", true), mic("USB", true), mic("Built-in", true)];
+    let all = vec!["USB".to_string(), "Built-in".to_string(), "Bluetooth".to_string()];
+    assert_eq!(pick_microphone(&list, &all), Some("Bluetooth"));
+    // Bluetooth gone: keep its slot, fall to the next one.
+    let without = vec!["USB".to_string(), "Built-in".to_string()];
+    assert_eq!(pick_microphone(&list, &without), Some("USB"));
+    // Unticked entries are skipped even when connected.
+    let ticked = vec![mic("Bluetooth", false), mic("USB", false), mic("Built-in", true)];
+    assert_eq!(pick_microphone(&ticked, &all), Some("Built-in"));
+    // Nothing usable: system default.
+    assert_eq!(pick_microphone(&ticked, &[]), None);
+    assert_eq!(pick_microphone(&[], &all), None);
+  }
+
+  #[test]
+  fn microphone_normalize_keeps_order_and_absent_entries() {
+    let cleaned = normalize_microphones(vec![
+      mic(" B ", true),
+      mic("", true),
+      mic("A", false),
+      mic("B", false),
+    ]);
+    assert_eq!(cleaned, vec![mic("B", true), mic("A", false)]);
+  }
 
   #[test]
   fn legacy_data_dir_moves_only_when_current_is_missing() {

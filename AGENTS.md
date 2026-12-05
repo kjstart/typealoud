@@ -243,6 +243,12 @@ cloud provider (OpenRouter/OpenAI), and inserts the text into the focused app.
   features are lost. A trackpad two-finger click is a right click here.
 - `settings.rs` — JSON config in the app data dir, shortcut normalization, auto-launch, model
   defaults and API keys.
+  `AppConfig.microphones` is the user's microphone priority list (`MicrophoneEntry` name + ticked, order = priority),
+  saved only by `save_microphones`. **Never drop an entry because the device is not connected**: it stays greyed out
+  in Settings and keeps its rank; only the user's remove button deletes one (shown for missing devices only).
+  Recording uses the topmost ticked connected entry (`pick_microphone`; macOS native in `select_input_device`, others
+  through `TypeAloudMicrophone.preferredConstraints` with a label match), else the system default. New devices are
+  recorded unticked, so nothing changes until the user opts in.
 - `history.rs` — the History store (`{ "activities": [...] }`, 200-entry `HISTORY_CAP`, atomic
   writes), including pending audio.
 - `retry_error.rs` — typed registry of the persisted `RETRY_*` codes.

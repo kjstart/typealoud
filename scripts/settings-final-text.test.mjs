@@ -37,6 +37,7 @@ function harness(toggle, enabled) {
     toggleProviderFields() {}, renderSettingChoices() {}, renderEngineCards() {}, showSaveStatus() {},
     renderShortcutPicker() {},
     renderMouseShortcuts() {},
+    refreshMicrophones() {},
     refreshLocalModelStatus: async () => {}, refreshGpuRuntimeStatus: async () => {},
     checkMicrophonePermissionStatus: async () => {}, checkAccessibilityStatus: async () => {},
     normalizeThemePref: value => value || "elegant", translate: key => key,

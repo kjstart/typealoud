@@ -351,11 +351,44 @@ where
     .context("failed to build native input stream")
 }
 
+/// Names of the connected input devices (macOS; empty elsewhere).
+#[cfg(target_os = "macos")]
+pub fn input_device_names() -> Vec<String> {
+  use cpal::traits::{DeviceTrait, HostTrait};
+
+  cpal::default_host()
+    .input_devices()
+    .map(|devices| devices.filter_map(|device| device.name().ok()).collect())
+    .unwrap_or_default()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn input_device_names() -> Vec<String> {
+  Vec::new()
+}
+
 #[cfg(target_os = "macos")]
 fn select_input_device(preferred: &str) -> Result<cpal::Device> {
   use cpal::traits::{DeviceTrait, HostTrait};
 
   let host = cpal::default_host();
+  // The user's priority list wins: the topmost ticked microphone that is
+  // connected now. None connected (or an empty list) falls through to the
+  // system default below.
+  if let Ok(config) = crate::settings::read_config() {
+    if !config.microphones.is_empty() {
+      let available = input_device_names();
+      if let Some(name) = crate::settings::pick_microphone(&config.microphones, &available) {
+        if let Some(device) = host
+          .input_devices()
+          .ok()
+          .and_then(|mut devices| devices.find(|d| d.name().map(|n| n == name).unwrap_or(false)))
+        {
+          return Ok(device);
+        }
+      }
+    }
+  }
   if preferred.trim().is_empty() || preferred == "default" {
     return host
       .default_input_device()
