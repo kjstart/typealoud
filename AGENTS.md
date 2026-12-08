@@ -324,7 +324,8 @@ cloud provider (OpenRouter/OpenAI), and inserts the text into the focused app.
   testing it on a real machine). Windows has the same guard in `platform/windows.rs` (`focused_element_accepts_text`, UI Automation): it blocks only on a
   clear non-text verdict (button, list item, desktop icons) and never on uncertainty or a 1.5 s timeout; a text/value pattern always passes. It owns text insertion, permission checks,
   clipboard write and autostart. Non-macOS (`fallback.rs`, shared by Windows/Linux): insertion via
-  `enigo`, Accessibility requires no separate grant, and Linux autostart is a stub. Windows delegates
+  `enigo`, which **never presses Enter** (line breaks are removed by `without_line_breaks`; even
+  Shift+Enter submitted in Gemini), Accessibility requires no separate grant, and Linux autostart is a stub. Windows delegates
   explicit clipboard copy, microphone Settings and autostart (the Store package's `StartupTask`,
   otherwise the per-user `Run` key) to `windows.rs`, which also checks for the WebView2 runtime
   before any window opens; microphone status is a

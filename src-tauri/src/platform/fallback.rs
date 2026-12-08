@@ -15,7 +15,7 @@ use super::InsertResult;
 use anyhow::Result;
 #[cfg(not(windows))]
 use anyhow::anyhow;
-use enigo::{Direction, Enigo, Key, Keyboard, Settings};
+use enigo::{Enigo, Keyboard, Settings};
 
 pub fn accessibility_required() -> bool {
   false
@@ -81,7 +81,7 @@ pub fn insert_text(text: &str, check_focus: bool) -> InsertResult {
       return InsertResult::Failed;
     }
   };
-  match type_with_soft_breaks(&mut enigo, text) {
+  match enigo.text(&without_line_breaks(text)) {
     Ok(()) => InsertResult::Inserted {
       method: "enigo_text",
     },
@@ -92,24 +92,35 @@ pub fn insert_text(text: &str, check_focus: bool) -> InsertResult {
   }
 }
 
-/// Line breaks are typed as Shift+Enter, never plain Enter: a plain Enter submits
-/// the message in chat boxes (Claude, ChatGPT, Slack ...), so a dictation with
-/// several paragraphs would send all but the last. Shift+Enter is a soft newline
-/// there and an ordinary newline in editors.
-fn type_with_soft_breaks(enigo: &mut Enigo, text: &str) -> Result<(), enigo::InputError> {
-  let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-  for (index, line) in normalized.split('\n').enumerate() {
-    if index > 0 {
-      enigo.key(Key::Shift, Direction::Press)?;
-      let enter = enigo.key(Key::Return, Direction::Click);
-      enigo.key(Key::Shift, Direction::Release)?;
-      enter?;
+/// A dictation never presses Enter. A plain Enter submits the message in chat
+/// boxes, and the Shift+Enter this used to send still submitted in Gemini on a
+/// real machine (reported 2026-12-08). So paragraphs are joined, with a space
+/// only between two ASCII neighbours (Chinese needs none).
+fn without_line_breaks(text: &str) -> String {
+  let mut joined = String::with_capacity(text.len());
+  for line in text.split(['\n', '\r', '\u{0B}', '\u{0C}', '\u{85}', '\u{2028}', '\u{2029}']) {
+    let line = line.trim();
+    if let (Some(last), Some(first)) = (joined.chars().next_back(), line.chars().next()) {
+      if last.is_ascii() && first.is_ascii() {
+        joined.push(' ');
+      }
     }
-    if !line.is_empty() {
-      enigo.text(line)?;
-    }
+    joined.push_str(line);
   }
-  Ok(())
+  joined
+}
+
+#[cfg(test)]
+mod tests {
+  use super::without_line_breaks;
+
+  #[test]
+  fn dictated_text_never_carries_a_line_break() {
+    assert_eq!(without_line_breaks("第一段。\n\n第二段。"), "第一段。第二段。");
+    assert_eq!(without_line_breaks("First.\r\nSecond.\rThird."), "First. Second. Third.");
+    assert_eq!(without_line_breaks("\n a \u{2028} b \n"), "a b");
+    assert_eq!(without_line_breaks("one line"), "one line");
+  }
 }
 
 pub fn focused_window_center() -> Option<(f64, f64)> {
