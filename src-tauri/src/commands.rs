@@ -1462,6 +1462,12 @@ pub async fn transcribe_audio(
     ));
   }
 
+  // Warm the polish connection while the audio is transcribed.
+  if let Ok(config) = settings::read_config() {
+    let client = state.http_client.clone();
+    tauri::async_runtime::spawn(async move { crate::polish::preconnect(&client, &config.polish).await });
+  }
+
   if let Some(chunk_index) = chunk_index {
     log::info!(
       target: "typealoud_lifecycle",

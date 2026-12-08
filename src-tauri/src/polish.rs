@@ -258,6 +258,39 @@ pub fn endpoint(base_url: &str, api_format: &str) -> String {
   }
 }
 
+/// The service's root, which is all a warm-up needs; `None` when polish is not
+/// ready to run or the address does not parse.
+fn preconnect_url(config: &PolishConfig) -> Option<String> {
+  if !config.is_active() {
+    return None;
+  }
+  let mut url = reqwest::Url::parse(&endpoint(&config.base_url, &config.api_format)).ok()?;
+  url.set_path("/");
+  url.set_query(None);
+  Some(url.into())
+}
+
+/// Open the connection (DNS, TCP, TLS) while the recording is still being
+/// transcribed, so the polish request that follows reuses it from the client's
+/// pool. A bare HEAD of the root: no key, no text, and any answer will do.
+pub async fn preconnect(client: &reqwest::Client, config: &PolishConfig) {
+  static LAST: std::sync::Mutex<Option<(String, Instant)>> = std::sync::Mutex::new(None);
+  let Some(url) = preconnect_url(config) else {
+    return;
+  };
+  {
+    // The chunks and retries of one dictation share the first warm-up.
+    let Ok(mut last) = LAST.lock() else {
+      return;
+    };
+    if matches!(&*last, Some((warmed, at)) if *warmed == url && at.elapsed() < Duration::from_secs(15)) {
+      return;
+    }
+    *last = Some((url.clone(), Instant::now()));
+  }
+  let _ = client.head(&url).timeout(Duration::from_secs(3)).send().await;
+}
+
 fn standard_timeout(chars: usize) -> Duration {
   Duration::from_secs((6 + (chars / 150) as u64).min(8))
 }
@@ -486,6 +519,20 @@ mod tests {
     assert_eq!(standard_timeout(149), Duration::from_secs(6));
     assert_eq!(standard_timeout(150), Duration::from_secs(7));
     assert_eq!(standard_timeout(5000), Duration::from_secs(8));
+  }
+
+  #[test]
+  fn preconnect_only_touches_the_root_of_an_active_service() {
+    let mut config = PolishConfig::default();
+    assert_eq!(preconnect_url(&config), None);
+    config.enabled = true;
+    assert_eq!(preconnect_url(&config), None, "no key, no polish");
+    config.api_key = "k".into();
+    assert_eq!(preconnect_url(&config).as_deref(), Some("https://api.deepseek.com/"));
+    config.base_url = "http://localhost:11434/v1/chat/completions?x=1".into();
+    assert_eq!(preconnect_url(&config).as_deref(), Some("http://localhost:11434/"));
+    config.base_url = "not a url".into();
+    assert_eq!(preconnect_url(&config), None);
   }
 
   #[test]

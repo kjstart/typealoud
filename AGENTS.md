@@ -301,7 +301,8 @@ cloud provider (OpenRouter/OpenAI), and inserts the text into the focused app.
   (`save_settings` carries it over, and the key is main-window only). Standard mode removes fillers and keeps
   the last wording of a self-correction (strength light/standard/strong, extra or replacement prompt); command
   mode triggers on the user's keyword prefix, stripped by the program, with the first sentence as the
-  instruction. **Fails open**: any error, timeout or implausible answer (`accept`: empty, grown >1.3×, shrunk
+  instruction. `preconnect` warms the connection from `transcribe_audio` (a bare HEAD of the service root, no key or text).
+  **Fails open**: any error, timeout or implausible answer (`accept`: empty, grown >1.3×, shrunk
   below the strength's floor) keeps the unpolished text. Never log the text; History keeps `originalText`.
   Polished standard text gets the dictionary rules and terms re-applied; command output does not. Changing
   what is sent means updating `PRIVACY.md` in the same commit.
